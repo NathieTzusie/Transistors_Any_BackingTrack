@@ -1,0 +1,314 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const Chords = require('../js/chords.js');
+const Patterns = require('../js/patterns.js');
+
+test('Chord parser handles standard, altered, slash, and special chord tokens', () => {
+  const cases = [
+    ['C', 'C', [0, 4, 7]],
+    ['Cm', 'Cm', [0, 3, 7]],
+    ['C7', 'C7', [0, 4, 7, 10]],
+    ['Cm7', 'Cm7', [0, 3, 7, 10]],
+    ['Cmaj7', 'Cmaj7', [0, 4, 7, 11]],
+    ['Caug7', 'Caug7', [0, 4, 8, 10]],
+    ['Csus2', 'Csus2', [0, 2, 7]],
+    ['Csus4', 'Csus4', [0, 5, 7]],
+    ['F#m7b5', 'F#m7b5', [0, 3, 6, 10]],
+    ['Bbmaj7', 'Bbmaj7', [0, 4, 7, 11]],
+    ['E7#9', 'E7#9', [0, 4, 7, 10, 15]],
+    ['C6/9', 'C6/9', [0, 4, 7, 9, 14]],
+    ['CmMaj7', 'CmMaj7', [0, 3, 7, 11]]
+  ];
+
+  for (const [input, expectedSym, expectedIntervals] of cases) {
+    const parsed = Chords.parseChord(input);
+    assert.equal(parsed.valid, true, `Expected ${input} to be valid`);
+    assert.equal(parsed.type, 'chord');
+    assert.equal(parsed.symbol, expectedSym);
+    assert.deepEqual(parsed.intervals, expectedIntervals);
+  }
+
+  // Slash chords (including 6/9 with slash bass)
+  const slash1 = Chords.parseChord('D/F#');
+  assert.equal(slash1.valid, true);
+  assert.equal(slash1.symbol, 'D/F#');
+  assert.equal(slash1.bassPc, 6);
+
+  const slash2 = Chords.parseChord('Am7/G');
+  assert.equal(slash2.valid, true);
+  assert.equal(slash2.symbol, 'Am7/G');
+  assert.equal(slash2.bassPc, 7);
+
+  const slash69 = Chords.parseChord('C6/9/G');
+  assert.equal(slash69.valid, true);
+  assert.equal(slash69.symbol, 'C6/9/G');
+  assert.equal(slash69.bassPc, 7);
+
+  // Special tokens
+  assert.equal(Chords.parseChord('NC').type, 'nc');
+  assert.equal(Chords.parseChord('N.C.').type, 'nc');
+  assert.equal(Chords.parseChord('.').type, 'hold');
+  assert.equal(Chords.parseChord('%').type, 'repeat');
+
+  // Invalid token
+  const bad = Chords.parseChord('Hmaj7');
+  assert.equal(bad.valid, false);
+});
+
+test('Roman numeral transpilation adapts to songKey major and minor', () => {
+  const cMaj = { root: 'C', mode: 'major' };
+  assert.equal(Chords.parseChord('ii7', cMaj).symbol, 'Dm7');
+  assert.equal(Chords.parseChord('V7', cMaj).symbol, 'G7');
+  assert.equal(Chords.parseChord('Imaj7', cMaj).symbol, 'Cmaj7');
+  assert.equal(Chords.parseChord('bVII', cMaj).symbol, 'Bb');
+
+  const aMin = { root: 'A', mode: 'minor' };
+  assert.equal(Chords.parseChord('i', aMin).symbol, 'Am');
+  assert.equal(Chords.parseChord('VI', aMin).symbol, 'F');
+  assert.equal(Chords.parseChord('V7', aMin).symbol, 'E7');
+});
+
+test('DSL transpiler supports sequential pipes, beat counts, targeted bar/beat coordinates, and section overrides', () => {
+  const dsl = `
+    | Am | F | C G | Dm7:3 G7:1 |
+    [Em | Am] x2
+    | % |
+    2.3: Fmaj7
+    intro 1: Am
+    outro: | Dm7 G7 | Cmaj7 |
+  `;
+
+  const res = Chords.transpileProgression(dsl, {
+    beatsPerBar: 4,
+    maxMainBars: 16,
+    songKey: { root: 'A', mode: 'minor' }
+  });
+
+  assert.equal(res.ok, true, `Transpiler errors: ${res.errors.join('; ')}`);
+  assert.equal(res.mainBars, 9);
+  assert.deepEqual(res.sections.main[0].beats, ['Am', 'hold', 'hold', 'hold']);
+  // Bar 2 had F, then targeted 2.3: Fmaj7 updated Beat 3
+  assert.deepEqual(res.sections.main[1].beats, ['F', 'hold', 'Fmaj7', 'hold']);
+  // Bar 3: C G
+  assert.deepEqual(res.sections.main[2].beats, ['C', 'hold', 'G', 'hold']);
+  // Bar 4: Dm7:3 G7:1
+  assert.deepEqual(res.sections.main[3].beats, ['Dm7', 'hold', 'hold', 'G7']);
+  // Bars 5..8: [Em | Am] x2, Bar 9: % (repeats Am)
+  assert.deepEqual(res.sections.main[4].beats, ['Em', 'hold', 'hold', 'hold']);
+  assert.deepEqual(res.sections.main[5].beats, ['Am', 'hold', 'hold', 'hold']);
+  assert.deepEqual(res.sections.main[6].beats, ['Em', 'hold', 'hold', 'hold']);
+  assert.deepEqual(res.sections.main[7].beats, ['Am', 'hold', 'hold', 'hold']);
+  assert.deepEqual(res.sections.main[8].beats, ['Am', 'hold', 'hold', 'hold']);
+
+  // Intro & Outro sections
+  assert.equal(res.introTouched, true);
+  assert.deepEqual(res.sections.intro[0].beats, ['Am', 'hold', 'hold', 'hold']);
+  assert.equal(res.outroTouched, true);
+  assert.equal(res.sections.outro.length, 2);
+  assert.deepEqual(res.sections.outro[0].beats, ['Dm7', 'hold', 'G7', 'hold']);
+});
+
+test('DSL transpiler enforces <=16 bars cap and rejects invalid bar/beat targets', () => {
+  const twentyBars = Array(20).fill('C').join(' | ');
+  const res = Chords.transpileProgression(`| ${twentyBars} |`, { maxMainBars: 16 });
+  assert.equal(res.ok, true);
+  assert.equal(res.mainBars, 16);
+  assert.ok(res.warnings.length >= 1);
+
+  const badTarget = Chords.transpileProgression('| C | G |\n18.2: Am', { maxMainBars: 16 });
+  assert.equal(badTarget.ok, false);
+  assert.ok(badTarget.errors.length >= 1);
+});
+
+test('Pattern generator enforces Drums-Only Intro/Outro when empty, and plays chords when Intro/Outro have chords', () => {
+  const stateDrumsOnly = {
+    bpm: 100,
+    beatsPerBar: 4,
+    genre: 'rock',
+    complexity: 3,
+    songKey: { root: 'A', mode: 'minor' },
+    introEnabled: true,
+    outroEnabled: true,
+    sections: {
+      intro: [Chords.createEmptyBar(4, 'nc'), Chords.createEmptyBar(4, 'nc')],
+      main: [{ beats: ['Am', 'hold', 'hold', 'hold'] }, { beats: ['F', 'hold', 'G', 'hold'] }],
+      outro: [Chords.createEmptyBar(4, 'nc'), Chords.createEmptyBar(4, 'nc')]
+    }
+  };
+
+  const tl1 = Patterns.generateTimelineEvents(stateDrumsOnly);
+  for (const bar of tl1.sections.intro) {
+    assert.equal(bar.hasChordsInBar, false);
+    assert.equal(bar.piano.length, 0);
+    assert.equal(bar.guitar.length, 0);
+    assert.equal(bar.bass.length, 0);
+    assert.ok(bar.drums.length > 0, 'Drums-only Intro must still play drums');
+  }
+  for (const bar of tl1.sections.outro) {
+    assert.equal(bar.hasChordsInBar, false);
+    assert.equal(bar.piano.length, 0);
+    assert.equal(bar.guitar.length, 0);
+    assert.equal(bar.bass.length, 0);
+    assert.ok(bar.drums.length > 0, 'Drums-only Outro must still play drums');
+  }
+
+  // Now put chords into Intro and Outro
+  const stateChordedEdges = {
+    ...stateDrumsOnly,
+    sections: {
+      intro: [{ beats: ['Am', 'hold', 'E7', 'hold'] }],
+      main: stateDrumsOnly.sections.main,
+      outro: [{ beats: ['Dm7', 'hold', 'Am', 'hold'] }]
+    }
+  };
+
+  const tl2 = Patterns.generateTimelineEvents(stateChordedEdges);
+  assert.equal(tl2.sections.intro[0].hasChordsInBar, true);
+  assert.ok(tl2.sections.intro[0].piano.length > 0);
+  assert.ok(tl2.sections.intro[0].guitar.length > 0);
+  assert.ok(tl2.sections.intro[0].bass.length > 0);
+  assert.ok(tl2.sections.intro[0].drums.length > 0);
+
+  assert.equal(tl2.sections.outro[0].hasChordsInBar, true);
+  assert.ok(tl2.sections.outro[0].piano.length > 0);
+  assert.ok(tl2.sections.outro[0].guitar.length > 0);
+  assert.ok(tl2.sections.outro[0].bass.length > 0);
+});
+
+test('Pattern generator covers all 5 genres x 5 complexity levels and triggers mid-bar chord changes even at Lv.1', () => {
+  const genres = Object.keys(Patterns.GENRES);
+  assert.deepEqual(genres.sort(), ['ballad', 'blues', 'funk', 'jazz', 'rock']);
+
+  for (const genre of genres) {
+    let lv1Count = 0;
+    let lv5Count = 0;
+
+    for (let level = 1; level <= 5; level++) {
+      const barOut = Patterns.generateBarEvents(
+        { beats: ['Dm7', 'hold', 'G7', 'Cmaj7'] },
+        {
+          beatsPerBar: 4,
+          songKey: { root: 'C', mode: 'major' },
+          genre,
+          complexity: level,
+          section: 'main',
+          barIndexInSection: 0,
+          totalBarsInSection: 4
+        }
+      );
+
+      assert.ok(barOut.piano.length > 0, `${genre} Lv.${level} piano empty`);
+      assert.ok(barOut.guitar.length > 0, `${genre} Lv.${level} guitar empty`);
+      assert.ok(barOut.bass.length > 0, `${genre} Lv.${level} bass empty`);
+      assert.ok(barOut.drums.length > 0, `${genre} Lv.${level} drums empty`);
+
+      // At Lv.1, beat 1 (Dm7), beat 3 (G7), beat 4 (Cmaj7) must ALL trigger attacks
+      if (level === 1) {
+        assert.ok(barOut.piano.length >= 3, `${genre} Lv.1 missed mid-bar chord changes`);
+        assert.ok(barOut.guitar.length >= 3, `${genre} Lv.1 missed mid-bar guitar changes`);
+        assert.ok(barOut.bass.length >= 3, `${genre} Lv.1 missed mid-bar bass changes`);
+        lv1Count = barOut.piano.length + barOut.guitar.length + barOut.bass.length + barOut.drums.length;
+      }
+      if (level === 5) {
+        lv5Count = barOut.piano.length + barOut.guitar.length + barOut.bass.length + barOut.drums.length;
+      }
+    }
+
+    assert.ok(lv5Count > lv1Count, `${genre} Lv.5 (${lv5Count}) should be denser than Lv.1 (${lv1Count})`);
+  }
+});
+
+test('Guitar voicing builder always returns playable low-to-high MIDI voicings', () => {
+  const chordsToTest = ['C', 'Cm', 'C7', 'Cm7', 'Cmaj7', 'Caug7', 'Csus2', 'Csus4', 'F#m7b5', 'D/F#'];
+  for (const sym of chordsToTest) {
+    const parsed = Chords.parseChord(sym);
+    const notes = Chords.buildGuitarVoicing(parsed);
+    assert.ok(notes.length >= 4 && notes.length <= 6, `${sym} guitar voicing length ${notes.length}`);
+    for (let i = 1; i < notes.length; i++) {
+      assert.ok(notes[i] > notes[i - 1], `${sym} guitar notes not strictly ascending: ${notes}`);
+    }
+  }
+});
+
+test('Chord transposition preserves scale degrees across same-mode keys, slash chords, and mode switches', () => {
+  // 1. Same mode: A minor -> D minor (must spell Bb cleanly, not A#)
+  const aMin = { root: 'A', mode: 'minor' };
+  const dMin = { root: 'D', mode: 'minor' };
+  const minSeq = ['Am', 'F', 'C', 'G', 'E7'];
+  assert.deepEqual(
+    minSeq.map((c) => Chords.transposeChordToken(c, aMin, dMin)),
+    ['Dm', 'Bb', 'F', 'C', 'A7']
+  );
+
+  // 2. Major-to-Major with slash bass: C Major -> G Major
+  const cMaj = { root: 'C', mode: 'major' };
+  const gMaj = { root: 'G', mode: 'major' };
+  assert.deepEqual(
+    ['C/E', 'Dm7', 'G7', 'Cmaj7'].map((c) => Chords.transposeChordToken(c, cMaj, gMaj)),
+    ['G/B', 'Am7', 'D7', 'Gmaj7']
+  );
+
+  // 3. Mode switch C Major -> C Minor
+  const cMin = { root: 'C', mode: 'minor' };
+  assert.deepEqual(
+    ['C', 'Am', 'F', 'G'].map((c) => Chords.transposeChordToken(c, cMaj, cMin)),
+    ['Cm', 'Ab', 'Fm', 'Gm']
+  );
+
+  // 4. Mode switch A Minor -> A Major (preserves V7 dominant, flips i->I, VI->vi, III->iii, VII->vii°)
+  const aMaj = { root: 'A', mode: 'major' };
+  assert.deepEqual(
+    ['Am', 'F', 'C', 'G', 'E7'].map((c) => Chords.transposeChordToken(c, aMin, aMaj)),
+    ['A', 'F#m', 'C#m', 'G#dim', 'E7']
+  );
+
+  // 5. Section transposition keeps NC, hold, and drums-only intro/outro untouched
+  const sections = {
+    intro: [{ beats: ['NC', 'NC', 'NC', 'NC'] }],
+    main: [{ beats: ['Am', 'hold', 'F', 'G'] }, { beats: ['E7', 'hold', 'NC', 'hold'] }],
+    outro: [{ beats: ['NC', 'NC', 'NC', 'NC'] }]
+  };
+  const res = Chords.transposeSections(sections, aMin, dMin);
+  assert.deepEqual(res.sections.intro[0].beats, ['NC', 'NC', 'NC', 'NC']);
+  assert.deepEqual(res.sections.main[0].beats, ['Dm', 'hold', 'Bb', 'C']);
+  assert.deepEqual(res.sections.main[1].beats, ['A7', 'hold', 'NC', 'hold']);
+  assert.deepEqual(res.sections.outro[0].beats, ['NC', 'NC', 'NC', 'NC']);
+  assert.deepEqual(res.changedPairs, [
+    { from: 'Am', to: 'Dm' },
+    { from: 'F', to: 'Bb' },
+    { from: 'G', to: 'C' },
+    { from: 'E7', to: 'A7' }
+  ]);
+});
+
+test('All curated presets transpile cleanly and include Canon in D Major', () => {
+  for (const preset of Chords.PRESETS) {
+    const res = Chords.transpileProgression(preset.dsl, {
+      beatsPerBar: preset.beatsPerBar,
+      maxMainBars: 16,
+      songKey: preset.songKey
+    });
+    assert.equal(res.ok, true, `Preset ${preset.id} failed: ${res.errors.join('; ')}`);
+    assert.ok(res.mainBars >= 1 && res.mainBars <= 16);
+  }
+
+  const canon = Chords.PRESETS.find((p) => p.id === 'canon-d');
+  assert.ok(canon, 'Expected canon-d preset to exist');
+  assert.deepEqual(canon.songKey, { root: 'D', mode: 'major' });
+
+  const canonRes = Chords.transpileProgression(canon.dsl, {
+    beatsPerBar: canon.beatsPerBar,
+    maxMainBars: 16,
+    songKey: canon.songKey
+  });
+  assert.equal(canonRes.mainBars, 8);
+  assert.deepEqual(
+    canonRes.sections.main.map((b) => b.beats[0]),
+    ['D', 'A', 'Bm', 'F#m', 'G', 'D', 'G', 'A']
+  );
+});
+
+
