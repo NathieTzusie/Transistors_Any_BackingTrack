@@ -360,5 +360,76 @@ test('Bundled FluidR3_GM sample manifest references valid MP3 files and pitch in
   assert.ok(Math.abs(upOne.playbackRate - Math.pow(2, 1 / 12)) < 1e-9);
 });
 
+test('Storage module saves, overwrites, deletes, suggests names, and exports/imports JSON backups', () => {
+  const Storage = require('../js/storage.js');
+
+  // In-memory localStorage mock
+  const mem = new Map();
+  const mockBackend = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, String(v))
+  };
+
+  const store = Storage.createStorage(mockBackend);
+  assert.deepEqual(store.list(), []);
+
+  // Suggest name helper
+  const suggested = Storage.suggestName({
+    songKey: { root: 'D', mode: 'major' },
+    sections: { main: [{ beats: ['D', 'hold', 'hold', 'hold'] }, { beats: ['A', 'hold', 'Bm', 'hold'] }] }
+  });
+  assert.equal(suggested, 'D大调 · 2小节 (D-A-Bm)');
+
+  // Save new progression
+  const saved1 = store.save({
+    name: '我的 Funk 练习',
+    bpm: 106,
+    beatsPerBar: 4,
+    genre: 'funk',
+    complexity: 4,
+    songKey: { root: 'E', mode: 'minor' },
+    introEnabled: true,
+    introBars: 1,
+    outroEnabled: false,
+    outroBars: 1,
+    sections: {
+      intro: [{ beats: ['NC', 'NC', 'NC', 'NC'] }],
+      main: [{ beats: ['Em9', 'hold', 'hold', 'hold'] }, { beats: ['A13', 'hold', 'hold', 'hold'] }],
+      outro: [{ beats: ['NC', 'NC', 'NC', 'NC'] }]
+    },
+    dsl: '| Em9 | A13 |'
+  });
+  assert.ok(saved1 && saved1.id.startsWith('user-'));
+  assert.equal(store.list().length, 1);
+
+  // Overwrite existing entry by id
+  const updated = store.save({ ...saved1, bpm: 112, name: '我的 Funk 练习 v2' });
+  assert.equal(updated.id, saved1.id);
+  assert.equal(store.list().length, 1);
+  assert.equal(store.get(saved1.id).bpm, 112);
+  assert.equal(store.get(saved1.id).name, '我的 Funk 练习 v2');
+
+  // Export & import into another store (and re-import into same store without clobbering)
+  const exported = store.exportJson();
+  const store2 = Storage.createStorage({
+    _m: new Map(),
+    getItem(k) { return this._m.get(k) || null; },
+    setItem(k, v) { this._m.set(k, String(v)); }
+  });
+  const imp1 = store2.importJson(exported);
+  assert.equal(imp1.ok, true);
+  assert.equal(imp1.importedCount, 1);
+  assert.equal(store2.list()[0].name, '我的 Funk 练习 v2');
+
+  // Delete entry
+  assert.equal(store.remove(saved1.id), true);
+  assert.equal(store.list().length, 0);
+
+  // Invalid JSON rejected gracefully
+  const badImp = store.importJson('{not valid json');
+  assert.equal(badImp.ok, false);
+});
+
+
 
 

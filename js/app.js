@@ -1,7 +1,7 @@
 (function (root) {
   'use strict';
 
-  const { Chords, Patterns, AudioEngine, Fretboard } = root.BackingTrack;
+  const { Chords, Patterns, AudioEngine, Fretboard, Storage } = root.BackingTrack;
 
   const MAX_MAIN_BARS = 16;
 
@@ -39,12 +39,16 @@
   let lastVisualBarKey = '';
 
   const engine = AudioEngine.createEngine();
+  const storage = Storage ? Storage.createStorage() : null;
 
   // DOM Cache
   const el = {};
   function cacheElements() {
     const ids = [
-      'preset-select', 'btn-play', 'btn-stop', 'loop-mode', 'btn-arm-outro',
+      'preset-select', 'btn-open-save-bar', 'save-library-panel', 'save-prog-name',
+      'btn-save-new', 'btn-save-overwrite', 'btn-export-json', 'btn-import-json',
+      'import-json-input', 'btn-close-save-panel', 'saved-prog-list',
+      'btn-play', 'btn-stop', 'loop-mode', 'btn-arm-outro',
       'btn-metronome', 'sound-mode', 'sample-status-badge', 'btn-export-wav', 'bpm-input', 'bpm-range', 'btn-tap-tempo',
       'btn-bars-dec', 'btn-bars-inc', 'main-bars-val', 'time-sig',
       'key-root', 'key-mode', 'auto-transpose-toggle', 'key-transpose-banner',
@@ -106,7 +110,172 @@
     return state.beatsPerBar === 3 ? 138 : 164;
   }
 
+  function syncMixerUIFromEngine() {
+    const mixer = engine.getMixerState();
+    document.querySelectorAll('.vol-slider').forEach((slider) => {
+      const inst = slider.dataset.inst;
+      if (mixer[inst]) slider.value = String(Math.round((mixer[inst].volume || 0) * 100));
+    });
+    document.querySelectorAll('.ms-btn').forEach((btn) => {
+      const inst = btn.dataset.inst;
+      const action = btn.dataset.action;
+      if (mixer[inst]) {
+        btn.classList.toggle('active', Boolean(action === 'mute' ? mixer[inst].muted : mixer[inst].solo));
+      }
+    });
+  }
+
+  function renderSavedLibraryUI() {
+    const savedItems = storage ? storage.list() : [];
+
+    // Update Preset dropdown with User Saved optgroup + Built-in optgroup
+    if (el['preset-select']) {
+      const parts = [];
+      if (savedItems.length) {
+        parts.push(`<optgroup label="我的保存 (${savedItems.length})">`);
+        savedItems.forEach((item) => {
+          parts.push(`<option value="${escapeAttr(item.id)}">★ ${escapeHtml(item.name)}</option>`);
+        });
+        parts.push('</optgroup>');
+      }
+      parts.push('<optgroup label="内置预设">');
+      Chords.PRESETS.forEach((p) => {
+        parts.push(`<option value="${escapeAttr(p.id)}">${escapeHtml(p.name)}</option>`);
+      });
+      parts.push('</optgroup>');
+      el['preset-select'].innerHTML = parts.join('');
+      el['preset-select'].value = state.activePresetId;
+    }
+
+    if (el['btn-open-save-bar']) {
+      el['btn-open-save-bar'].textContent = savedItems.length
+        ? `保存 / 我的库 (${savedItems.length})`
+        : '保存 / 我的库';
+    }
+
+    const activeUserItem = savedItems.find((x) => x.id === state.activePresetId);
+    if (el['btn-save-overwrite']) {
+      el['btn-save-overwrite'].classList.toggle('hidden', !activeUserItem);
+    }
+
+    if (!el['saved-prog-list']) return;
+    if (!savedItems.length) {
+      el['saved-prog-list'].innerHTML = '<span class="saved-empty-hint">还没有保存的和弦进行，输入名称点击「保存为新伴奏」即可保存在当前浏览器中。</span>';
+      return;
+    }
+
+    el['saved-prog-list'].innerHTML = savedItems.map((item) => {
+      const isActive = item.id === state.activePresetId;
+      const keyTxt = `${item.songKey.root}${item.songKey.mode === 'minor' ? 'm' : ''}`;
+      const barsCount = (item.sections && item.sections.main && item.sections.main.length) || 4;
+      return (
+        `<div class="saved-prog-chip${isActive ? ' active' : ''}" data-load-saved="${escapeAttr(item.id)}" title="点击加载该伴奏">` +
+          `<span class="saved-prog-name">${escapeHtml(item.name)}</span>` +
+          `<span class="saved-prog-meta">${escapeHtml(keyTxt)} · ${item.bpm}bpm · ${barsCount}小节</span>` +
+          `<button type="button" class="saved-prog-del" data-del-saved="${escapeAttr(item.id)}" title="删除该保存">×</button>` +
+        `</div>`
+      );
+    }).join('');
+
+    el['saved-prog-list'].querySelectorAll('[data-load-saved]').forEach((chip) => {
+      chip.addEventListener('click', (e) => {
+        const delBtn = e.target.closest('[data-del-saved]');
+        if (delBtn) {
+          e.stopPropagation();
+          const idToDel = delBtn.dataset.delSaved;
+          const target = storage.get(idToDel);
+          if (storage.remove(idToDel)) {
+            if (state.activePresetId === idToDel) {
+              state.activePresetId = Chords.PRESETS[0].id;
+            }
+            renderSavedLibraryUI();
+            showToast(`已删除「${target ? target.name : '伴奏'}」`);
+          }
+          return;
+        }
+        if (engine.isPlaying()) engine.stop();
+        loadPreset(chip.dataset.loadSaved);
+        updatePlayButtonUI();
+      });
+    });
+  }
+
+  function saveCurrentProgression(overwriteExisting) {
+    if (!storage) return;
+    const activeUserItem = storage.get(state.activePresetId);
+    const inputName = el['save-prog-name'] ? el['save-prog-name'].value.trim() : '';
+    const finalName = inputName || (overwriteExisting && activeUserItem ? activeUserItem.name : Storage.suggestName(state));
+
+    const entry = {
+      id: overwriteExisting && activeUserItem ? activeUserItem.id : undefined,
+      name: finalName,
+      bpm: state.bpm,
+      beatsPerBar: state.beatsPerBar,
+      genre: state.genre,
+      complexity: state.complexity,
+      songKey: { root: state.songKey.root, mode: state.songKey.mode },
+      introEnabled: state.introEnabled,
+      introBars: state.introBars,
+      outroEnabled: state.outroEnabled,
+      outroBars: state.outroBars,
+      sections: {
+        intro: state.sections.intro.map((b) => ({ beats: b.beats.slice() })),
+        main: state.sections.main.map((b) => ({ beats: b.beats.slice() })),
+        outro: state.sections.outro.map((b) => ({ beats: b.beats.slice() }))
+      },
+      dsl: Chords.serializeTrackToDSL(state),
+      mixer: engine.getMixerState()
+    };
+
+    const saved = storage.save(entry);
+    if (!saved) {
+      showToast('保存失败：请检查浏览器本地存储权限');
+      return;
+    }
+
+    state.activePresetId = saved.id;
+    if (el['save-prog-name']) el['save-prog-name'].value = saved.name;
+    renderSavedLibraryUI();
+    showToast(overwriteExisting ? `已覆盖更新「${saved.name}」` : `已保存「${saved.name}」`);
+  }
+
   function loadPreset(presetId) {
+    const userSaved = storage ? storage.get(presetId) : null;
+    if (userSaved) {
+      state.activePresetId = userSaved.id;
+      state.bpm = userSaved.bpm;
+      state.beatsPerBar = userSaved.beatsPerBar;
+      state.genre = userSaved.genre;
+      state.complexity = userSaved.complexity;
+      state.songKey = Object.assign({}, userSaved.songKey);
+      state.introEnabled = userSaved.introEnabled;
+      state.introBars = userSaved.introBars;
+      state.outroEnabled = userSaved.outroEnabled;
+      state.outroBars = userSaved.outroBars;
+      state.paletteRoot = userSaved.songKey.root;
+      state.selectedSlot = { section: 'main', barIndex: 0, beatIndex: 0 };
+      dismissPendingTranspose();
+
+      state.sections.intro = resizeBarArray(userSaved.sections.intro, state.introBars, state.beatsPerBar, 'nc');
+      state.sections.main = resizeBarArray(userSaved.sections.main, Math.max(1, Math.min(MAX_MAIN_BARS, userSaved.sections.main.length || 4)), state.beatsPerBar, 'nc');
+      state.sections.outro = resizeBarArray(userSaved.sections.outro, state.outroBars, state.beatsPerBar, 'nc');
+
+      if (userSaved.mixer) {
+        for (const inst of ['piano', 'guitar', 'bass', 'drums']) {
+          if (userSaved.mixer[inst]) engine.setMixerChannel(inst, userSaved.mixer[inst]);
+        }
+        syncMixerUIFromEngine();
+      }
+
+      if (el['save-prog-name']) el['save-prog-name'].value = userSaved.name;
+      syncDSLInputFromTimeline();
+      renderPalette();
+      renderSavedLibraryUI();
+      refreshArrangementAndTimeline();
+      showToast(`已加载「${userSaved.name}」`);
+      return;
+    }
+
     const preset = Chords.PRESETS.find((p) => p.id === presetId) || Chords.PRESETS[0];
     state.activePresetId = preset.id;
     state.bpm = preset.bpm;
@@ -128,6 +297,7 @@
 
     el['dsl-input'].value = preset.dsl;
     applyDSLFromEditor({ silentToast: true, keepEdgeBars: true });
+    renderSavedLibraryUI();
     syncControlsFromState();
   }
 
@@ -939,10 +1109,8 @@
   }
 
   function bindGlobalControls() {
-    // Populate Presets & Song Key options
-    el['preset-select'].innerHTML = Chords.PRESETS.map((p) => (
-      `<option value="${p.id}">${p.name}</option>`
-    )).join('');
+    // Populate Presets (User Saved + Built-in) & Song Key options
+    renderSavedLibraryUI();
 
     const keyRoots = ['C', 'C#', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
     el['key-root'].innerHTML = keyRoots.map((k) => `<option value="${k}">${k}</option>`).join('');
@@ -953,6 +1121,89 @@
       loadPreset(e.target.value);
       updatePlayButtonUI();
     });
+
+    // Save & My Progressions Library Panel
+    const toggleSavePanel = (forceOpen) => {
+      if (!el['save-library-panel']) return;
+      const shouldOpen = typeof forceOpen === 'boolean'
+        ? forceOpen
+        : el['save-library-panel'].classList.contains('hidden');
+      el['save-library-panel'].classList.toggle('hidden', !shouldOpen);
+      if (shouldOpen) {
+        const activeSaved = storage ? storage.get(state.activePresetId) : null;
+        if (el['save-prog-name'] && !el['save-prog-name'].value.trim()) {
+          el['save-prog-name'].value = activeSaved ? activeSaved.name : Storage.suggestName(state);
+        }
+        renderSavedLibraryUI();
+        if (el['save-prog-name']) {
+          el['save-prog-name'].focus();
+          el['save-prog-name'].select();
+        }
+      }
+    };
+
+    if (el['btn-open-save-bar']) {
+      el['btn-open-save-bar'].addEventListener('click', () => toggleSavePanel());
+    }
+    if (el['btn-close-save-panel']) {
+      el['btn-close-save-panel'].addEventListener('click', () => toggleSavePanel(false));
+    }
+    if (el['btn-save-new']) {
+      el['btn-save-new'].addEventListener('click', () => saveCurrentProgression(false));
+    }
+    if (el['btn-save-overwrite']) {
+      el['btn-save-overwrite'].addEventListener('click', () => saveCurrentProgression(true));
+    }
+    if (el['save-prog-name']) {
+      el['save-prog-name'].addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          saveCurrentProgression(false);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          toggleSavePanel(false);
+        }
+      });
+    }
+    if (el['btn-export-json']) {
+      el['btn-export-json'].addEventListener('click', () => {
+        if (!storage) return;
+        const items = storage.list();
+        if (!items.length) {
+          showToast('暂无已保存的和弦进行可导出');
+          return;
+        }
+        const blob = new Blob([storage.exportJson()], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `backing-tracks-backup-${new Date().toISOString().slice(0, 10)}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        showToast(`已导出 ${items.length} 条和弦进行备份`);
+      });
+    }
+    if (el['btn-import-json'] && el['import-json-input']) {
+      el['btn-import-json'].addEventListener('click', () => el['import-json-input'].click());
+      el['import-json-input'].addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file || !storage) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const res = storage.importJson(String(reader.result || ''));
+          if (res.ok) {
+            renderSavedLibraryUI();
+            showToast(`成功导入 ${res.importedCount} 条和弦进行`);
+          } else {
+            showToast(res.error || '导入失败');
+          }
+          el['import-json-input'].value = '';
+        };
+        reader.readAsText(file, 'utf-8');
+      });
+    }
 
     // Transport Controls
     el['btn-play'].addEventListener('click', () => {

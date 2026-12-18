@@ -410,6 +410,116 @@ button {
   gap: 7px;
 }
 
+.save-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-strong);
+}
+
+.save-panel.hidden,
+.btn.hidden {
+  display: none;
+}
+
+.save-panel-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.text-ctrl {
+  height: 28px;
+  min-width: 220px;
+  flex: 1 1 220px;
+  max-width: 340px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 0 10px;
+  color: var(--text-primary);
+  font-size: 12.5px;
+}
+
+.text-ctrl:focus {
+  outline: none;
+  border-color: var(--amber);
+}
+
+.save-panel-right {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.saved-prog-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.saved-empty-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.saved-prog-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.saved-prog-chip:hover {
+  border-color: rgba(229, 154, 59, 0.55);
+  background: var(--bg-hover);
+}
+
+.saved-prog-chip.active {
+  border-color: var(--amber);
+  background: var(--amber-dim);
+}
+
+.saved-prog-name {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.saved-prog-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.saved-prog-del {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  padding: 0 3px;
+  border-radius: 3px;
+  line-height: 1;
+}
+
+.saved-prog-del:hover {
+  color: #F69A92;
+  background: rgba(224, 82, 70, 0.2);
+}
+
 /* Live Solo Stage */
 .solo-stage {
   background: var(--bg-surface);
