@@ -311,4 +311,54 @@ test('All curated presets transpile cleanly and include Canon in D Major', () =>
   );
 });
 
+test('Bundled FluidR3_GM sample manifest references valid MP3 files and pitch interpolation is accurate', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const AudioEngine = require('../js/audio-engine.js');
+
+  const manifestPath = path.resolve('samples/manifest.json');
+  assert.ok(fs.existsSync(manifestPath), 'samples/manifest.json must exist');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+
+  let totalFiles = 0;
+  for (const inst of ['piano', 'guitar', 'bass']) {
+    const notes = manifest.instruments[inst].notes;
+    assert.ok(Object.keys(notes).length >= 10, `${inst} should have >=10 multisamples`);
+    for (const relPath of Object.values(notes)) {
+      const full = path.resolve(relPath);
+      assert.ok(fs.existsSync(full), `Missing sample file: ${relPath}`);
+      assert.ok(fs.statSync(full).size > 2000, `Sample file too small: ${relPath}`);
+      totalFiles++;
+    }
+  }
+
+  const expectedDrumHits = [
+    'kick', 'snare', 'ghostSnare', 'rim', 'closedHat', 'openHat',
+    'ride', 'rideBell', 'crash', 'tomHigh', 'tomMid', 'tomLow'
+  ];
+  for (const hit of expectedDrumHits) {
+    const relPath = manifest.instruments.drums.hits[hit];
+    assert.ok(relPath, `Missing drum hit entry: ${hit}`);
+    const full = path.resolve(relPath);
+    assert.ok(fs.existsSync(full), `Missing drum sample file: ${relPath}`);
+    totalFiles++;
+  }
+  assert.equal(totalFiles, 48);
+
+  // Verify nearest sample & playbackRate calculation
+  const mockList = [
+    { midi: 60, buffer: { id: 'c4' } },
+    { midi: 63, buffer: { id: 'eb4' } },
+    { midi: 66, buffer: { id: 'gb4' } }
+  ];
+  const exact = AudioEngine.findNearestPitchedSample(mockList, 63);
+  assert.equal(exact.midi, 63);
+  assert.equal(exact.playbackRate, 1);
+
+  const upOne = AudioEngine.findNearestPitchedSample(mockList, 64);
+  assert.equal(upOne.midi, 63);
+  assert.ok(Math.abs(upOne.playbackRate - Math.pow(2, 1 / 12)) < 1e-9);
+});
+
+
 

@@ -31,6 +31,13 @@
           </select>
           <button id="btn-arm-outro" class="btn" type="button" title="在当前主段落循环结束后自动切入 Outro 结束">进入 Outro 结束</button>
           <button id="btn-metronome" class="btn btn-toggle" type="button">节拍器</button>
+          <div class="sound-mode-wrap">
+            <select id="sound-mode" class="select-ctrl" aria-label="音色引擎">
+              <option value="sampled" selected>真实采样 (FluidR3)</option>
+              <option value="synth">轻量合成 (Synth)</option>
+            </select>
+            <span id="sample-status-badge" class="sample-badge" title="开源 FluidR3_GM 采样包加载状态">加载中…</span>
+          </div>
           <button id="btn-export-wav" class="btn" type="button">导出 WAV</button>
         </div>
       </div>

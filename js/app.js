@@ -45,7 +45,7 @@
   function cacheElements() {
     const ids = [
       'preset-select', 'btn-play', 'btn-stop', 'loop-mode', 'btn-arm-outro',
-      'btn-metronome', 'btn-export-wav', 'bpm-input', 'bpm-range', 'btn-tap-tempo',
+      'btn-metronome', 'sound-mode', 'sample-status-badge', 'btn-export-wav', 'bpm-input', 'bpm-range', 'btn-tap-tempo',
       'btn-bars-dec', 'btn-bars-inc', 'main-bars-val', 'time-sig',
       'key-root', 'key-mode', 'auto-transpose-toggle', 'key-transpose-banner',
       'transpose-banner-msg', 'transpose-banner-preview', 'btn-confirm-transpose',
@@ -1228,11 +1228,43 @@
       }
     });
 
-    // Engine callbacks: activity LEDs + clean auto-stop sync
+    function updateSampleBadge(status) {
+      const badge = el['sample-status-badge'];
+      if (!badge) return;
+      const mode = engine.getSoundMode();
+      badge.classList.remove('is-ready', 'is-fallback');
+      if (mode === 'synth') {
+        badge.textContent = '合成模式';
+        return;
+      }
+      if (!status || status.state === 'idle' || status.state === 'loading') {
+        const loaded = status ? status.loaded : 0;
+        const total = status ? status.total : 48;
+        badge.textContent = `采样加载 ${loaded}/${total}`;
+      } else if (status.state === 'ready') {
+        badge.textContent = 'FluidR3 就绪';
+        badge.classList.add('is-ready');
+      } else {
+        badge.textContent = '已回退合成';
+        badge.classList.add('is-fallback');
+      }
+    }
+
+    if (el['sound-mode']) {
+      el['sound-mode'].addEventListener('change', (e) => {
+        const mode = e.target.value;
+        engine.setSoundMode(mode);
+        updateSampleBadge(engine.getSampleStatus());
+        showToast(mode === 'sampled' ? '已切换至 FluidR3_GM 真实采样音色' : '已切换至轻量合成器音色');
+      });
+    }
+
+    // Engine callbacks: activity LEDs + clean auto-stop sync + sample status
     const ledTimers = {};
     engine.setCallbacks({
       onStateChange: () => updatePlayButtonUI(),
       onStop: () => updatePlayButtonUI(),
+      onSampleStatusChange: (status) => updateSampleBadge(status),
       onActivity: (inst) => {
         const led = document.getElementById(`led-${inst}`);
         if (!led) return;
@@ -1249,6 +1281,7 @@
     loadPreset('rock-am');
     renderPalette();
     updateSoloStageDisplay();
+    engine.preloadSamples();
   }
 
   if (document.readyState === 'loading') {

@@ -1,0 +1,75 @@
+{
+  "name": "FluidR3_GM Compact Studio Pack",
+  "license": "MIT (FluidR3_GM by Frank Wen)",
+  "format": "mp3",
+  "instruments": {
+    "piano": {
+      "type": "pitched",
+      "notes": {
+        "36": "samples/piano/m36.mp3",
+        "39": "samples/piano/m39.mp3",
+        "42": "samples/piano/m42.mp3",
+        "45": "samples/piano/m45.mp3",
+        "48": "samples/piano/m48.mp3",
+        "51": "samples/piano/m51.mp3",
+        "54": "samples/piano/m54.mp3",
+        "57": "samples/piano/m57.mp3",
+        "60": "samples/piano/m60.mp3",
+        "63": "samples/piano/m63.mp3",
+        "66": "samples/piano/m66.mp3",
+        "69": "samples/piano/m69.mp3",
+        "72": "samples/piano/m72.mp3",
+        "75": "samples/piano/m75.mp3",
+        "78": "samples/piano/m78.mp3"
+      }
+    },
+    "guitar": {
+      "type": "pitched",
+      "notes": {
+        "40": "samples/guitar/m40.mp3",
+        "43": "samples/guitar/m43.mp3",
+        "46": "samples/guitar/m46.mp3",
+        "49": "samples/guitar/m49.mp3",
+        "52": "samples/guitar/m52.mp3",
+        "55": "samples/guitar/m55.mp3",
+        "58": "samples/guitar/m58.mp3",
+        "61": "samples/guitar/m61.mp3",
+        "64": "samples/guitar/m64.mp3",
+        "67": "samples/guitar/m67.mp3",
+        "70": "samples/guitar/m70.mp3"
+      }
+    },
+    "bass": {
+      "type": "pitched",
+      "notes": {
+        "28": "samples/bass/m28.mp3",
+        "31": "samples/bass/m31.mp3",
+        "34": "samples/bass/m34.mp3",
+        "37": "samples/bass/m37.mp3",
+        "40": "samples/bass/m40.mp3",
+        "43": "samples/bass/m43.mp3",
+        "46": "samples/bass/m46.mp3",
+        "49": "samples/bass/m49.mp3",
+        "52": "samples/bass/m52.mp3",
+        "55": "samples/bass/m55.mp3"
+      }
+    },
+    "drums": {
+      "type": "drums",
+      "hits": {
+        "kick": "samples/drums/kick.mp3",
+        "snare": "samples/drums/snare.mp3",
+        "ghostSnare": "samples/drums/ghostSnare.mp3",
+        "rim": "samples/drums/rim.mp3",
+        "closedHat": "samples/drums/closedHat.mp3",
+        "openHat": "samples/drums/openHat.mp3",
+        "ride": "samples/drums/ride.mp3",
+        "rideBell": "samples/drums/rideBell.mp3",
+        "crash": "samples/drums/crash.mp3",
+        "tomHigh": "samples/drums/tomHigh.mp3",
+        "tomMid": "samples/drums/tomMid.mp3",
+        "tomLow": "samples/drums/tomLow.mp3"
+      }
+    }
+  }
+}

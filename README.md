@@ -28,16 +28,25 @@
    - 开启 Intro 或 Outro 后，若未放入和弦，则 **仅架子鼓演奏**（前奏律动导入 / 尾奏过门收尾）；也可通过拖拽或 `intro:` / `outro:` 语法为其定义和弦。
    - 在 Solo 循环模式下，可点击 **「进入 Outro 结束」** 在当前主段落结束时无缝过渡到尾奏并停止。
 
-6. **专为电吉他 Solo 打造的实时提示 & WAV 导出**
+6. **双音色引擎（开源 FluidR3_GM 真实采样 + 轻量合成器自动回退）**
+   - 仓库内 `samples/` 已内置压缩好的 **FluidR3_GM（MIT 协议）** 四件套真实采样（共 48 个 MP3 文件，总计约 0.9 MB）：原声大钢琴、钢弦民谣吉他、指弹电贝斯、12 件原声架子鼓套件，支持 GitHub Pages 直接托管、不依赖第三方 CDN。
+   - 顶部可随时在 **「真实采样 (FluidR3)」** 与 **「轻量合成 (Synth)」** 之间切换；离线或通过 `file://` 直接打开时自动无缝回退到纯 Web Audio 合成引擎，并同样支持 16-bit PCM Stereo `.wav` 导出。
+
+7. **专为电吉他 Solo 打造的实时提示 & WAV 导出**
    - 实时显示当前和弦、节拍指示点、下一和弦预告、推荐 Solo 音阶、目标和弦内音（R / 3 / 5 / 7），并可展开 **0–15 品交互式电吉他指板视图**。
    - 支持一键离线渲染并导出 16-bit PCM Stereo `.wav` 音频文件。
 
 ## 本地运行与测试
 
 ```bash
-# 运行自动化单元测试（和弦解析、DSL 转译、风格/复杂度与 Intro/Outro 仅鼓规则）
+# 运行自动化单元测试（和弦解析、DSL 转译、风格/复杂度、采样清单与 Intro/Outro 仅鼓规则）
 node --test tests/run-tests.mjs
 
-# 本地启动静态服务预览（或直接双击打开 index.html）
+# 本地启动静态服务预览（推荐使用 HTTP 服务以加载 samples/ 真实采样音色）
 python3 -m http.server 8765
 ```
+
+## 音色许可说明
+
+`samples/` 目录内的采样音频由开源 **FluidR3_GM SoundFont**（Frank Wen，MIT License）渲染压缩生成，详见 [`samples/LICENSE.txt`](samples/LICENSE.txt)。
+

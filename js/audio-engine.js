@@ -587,7 +587,204 @@
     osc.stop(whenSec + 0.045);
   }
 
-  function scheduleEventOnBus(ctx, buses, event, whenSec, secPerBeat, trackers) {
+  // --- SAMPLED VOICE LAYER (FluidR3_GM MP3s with Pitch Interpolation) ---
+  function findNearestPitchedSample(list, targetMidi) {
+    if (!list || !list.length) return null;
+    let best = list[0];
+    let bestDist = Math.abs(targetMidi - best.midi);
+    for (let i = 1; i < list.length; i++) {
+      const d = Math.abs(targetMidi - list[i].midi);
+      if (d < bestDist) {
+        bestDist = d;
+        best = list[i];
+      }
+    }
+    return {
+      midi: best.midi,
+      buffer: best.buffer,
+      playbackRate: Math.pow(2, (targetMidi - best.midi) / 12)
+    };
+  }
+
+  function triggerPianoSampled(ctx, buses, decodedBank, event, whenSec, secPerBeat) {
+    const list = decodedBank && decodedBank.pitched && decodedBank.pitched.piano;
+    if (!list || !list.length) {
+      triggerPiano(ctx, buses, event, whenSec, secPerBeat);
+      return;
+    }
+    const dest = buses.channels.piano.input;
+    const durSec = Math.max(0.16, event.durationBeats * secPerBeat);
+    const vel = Math.min(1, Math.max(0.1, event.velocity || 0.6));
+    const notes = event.notes || [];
+    const perNoteGain = (1.45 * vel) / Math.sqrt(Math.max(1, notes.length * 0.85));
+
+    for (const midi of notes) {
+      const match = findNearestPitchedSample(list, midi);
+      if (!match || !match.buffer) continue;
+      const src = ctx.createBufferSource();
+      src.buffer = match.buffer;
+      src.playbackRate.value = match.playbackRate;
+
+      const env = ctx.createGain();
+      const maxBufDur = match.buffer.duration / match.playbackRate;
+      const holdDur = Math.min(Math.max(0.08, durSec), Math.max(0.1, maxBufDur - 0.18));
+      env.gain.setValueAtTime(perNoteGain, whenSec);
+      env.gain.setValueAtTime(perNoteGain, whenSec + holdDur);
+      env.gain.exponentialRampToValueAtTime(0.0001, Math.min(whenSec + maxBufDur, whenSec + holdDur + 0.24));
+
+      src.connect(env);
+      env.connect(dest);
+      src.start(whenSec);
+      src.stop(Math.min(whenSec + maxBufDur, whenSec + holdDur + 0.26));
+    }
+  }
+
+  function triggerGuitarSampled(ctx, buses, decodedBank, event, whenSec, secPerBeat) {
+    if (event.articulation === 'mute') {
+      triggerGuitar(ctx, buses, event, whenSec, secPerBeat);
+      return;
+    }
+    const list = decodedBank && decodedBank.pitched && decodedBank.pitched.guitar;
+    if (!list || !list.length) {
+      triggerGuitar(ctx, buses, event, whenSec, secPerBeat);
+      return;
+    }
+    const dest = buses.channels.guitar.input;
+    const notes = event.notes || [];
+    if (!notes.length) return;
+    const durSec = Math.max(0.18, event.durationBeats * secPerBeat);
+    const vel = Math.min(1, Math.max(0.1, event.velocity || 0.6));
+    const stagger = event.articulation === 'arp'
+      ? 0
+      : (event.articulation === 'strumUp' ? 0.010 : 0.014);
+    const perStringGain = (1.28 * vel) / Math.sqrt(Math.max(1, notes.length * 0.7));
+
+    notes.forEach((midi, idx) => {
+      const match = findNearestPitchedSample(list, midi);
+      if (!match || !match.buffer) return;
+      const t = whenSec + idx * stagger;
+      const src = ctx.createBufferSource();
+      src.buffer = match.buffer;
+      src.playbackRate.value = match.playbackRate;
+
+      const env = ctx.createGain();
+      const maxBufDur = match.buffer.duration / match.playbackRate;
+      const holdDur = Math.min(Math.max(0.08, durSec), Math.max(0.1, maxBufDur - 0.16));
+      env.gain.setValueAtTime(perStringGain, t);
+      env.gain.setValueAtTime(perStringGain, t + holdDur);
+      env.gain.exponentialRampToValueAtTime(0.0001, Math.min(t + maxBufDur, t + holdDur + 0.22));
+
+      src.connect(env);
+      env.connect(dest);
+      src.start(t);
+      src.stop(Math.min(t + maxBufDur, t + holdDur + 0.24));
+    });
+  }
+
+  function triggerBassSampled(ctx, buses, decodedBank, event, whenSec, secPerBeat, bassTracker) {
+    const list = decodedBank && decodedBank.pitched && decodedBank.pitched.bass;
+    if (!list || !list.length) {
+      triggerBass(ctx, buses, event, whenSec, secPerBeat, bassTracker);
+      return;
+    }
+    const notes = event.notes || [];
+    if (!notes.length) return;
+    const match = findNearestPitchedSample(list, notes[0]);
+    if (!match || !match.buffer) {
+      triggerBass(ctx, buses, event, whenSec, secPerBeat, bassTracker);
+      return;
+    }
+
+    const dest = buses.channels.bass.input;
+    const durSec = Math.max(0.16, event.durationBeats * secPerBeat);
+    const vel = Math.min(1, Math.max(0.12, event.velocity || 0.72));
+
+    if (bassTracker && bassTracker.activeEnv && bassTracker.stopTime > whenSec) {
+      try {
+        bassTracker.activeEnv.gain.cancelScheduledValues(whenSec);
+        bassTracker.activeEnv.gain.setValueAtTime(bassTracker.activeGain || 0.4, whenSec);
+        bassTracker.activeEnv.gain.exponentialRampToValueAtTime(0.0001, whenSec + 0.025);
+      } catch (_) {}
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = match.buffer;
+    src.playbackRate.value = match.playbackRate;
+
+    const peakGain = 0.96 * vel;
+    const maxBufDur = match.buffer.duration / match.playbackRate;
+    const holdDur = Math.min(Math.max(0.08, durSec), Math.max(0.1, maxBufDur - 0.1));
+    const stopAt = Math.min(whenSec + maxBufDur, whenSec + holdDur + 0.12);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(peakGain, whenSec);
+    env.gain.setValueAtTime(peakGain, whenSec + holdDur);
+    env.gain.exponentialRampToValueAtTime(0.0001, stopAt);
+
+    src.connect(env);
+    env.connect(dest);
+    src.start(whenSec);
+    src.stop(stopAt + 0.01);
+
+    if (bassTracker) {
+      bassTracker.activeEnv = env;
+      bassTracker.activeGain = peakGain * 0.75;
+      bassTracker.stopTime = stopAt;
+    }
+  }
+
+  function triggerDrumSampled(ctx, buses, decodedBank, event, whenSec, drumTracker) {
+    const drumMap = decodedBank && decodedBank.drums;
+    const buf = drumMap && drumMap[event.drumType];
+    if (!buf) {
+      triggerDrum(ctx, buses, event, whenSec, drumTracker);
+      return;
+    }
+
+    const dest = buses.channels.drums.input;
+    const vel = Math.min(1, Math.max(0.1, event.velocity || 0.75));
+    const type = event.drumType;
+
+    // Realistic hi-hat choke: closedHat chokes openHat
+    if (type === 'closedHat' && drumTracker && drumTracker.openHatEnv && drumTracker.openHatEnd > whenSec) {
+      try {
+        drumTracker.openHatEnv.gain.cancelScheduledValues(whenSec);
+        drumTracker.openHatEnv.gain.setValueAtTime(0.25, whenSec);
+        drumTracker.openHatEnv.gain.exponentialRampToValueAtTime(0.0001, whenSec + 0.03);
+      } catch (_) {}
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+
+    const gainScale = type === 'ghostSnare' ? 1.15 : (type === 'crash' ? 0.85 : 1.05);
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(vel * gainScale, whenSec);
+
+    src.connect(env);
+    env.connect(dest);
+    src.start(whenSec);
+
+    if (type === 'openHat' && drumTracker) {
+      drumTracker.openHatEnv = env;
+      drumTracker.openHatEnd = whenSec + buf.duration;
+    }
+  }
+
+  function scheduleEventOnBus(ctx, buses, event, whenSec, secPerBeat, trackers, decodedBank) {
+    if (decodedBank) {
+      if (event.instrument === 'piano') {
+        triggerPianoSampled(ctx, buses, decodedBank, event, whenSec, secPerBeat);
+      } else if (event.instrument === 'guitar') {
+        triggerGuitarSampled(ctx, buses, decodedBank, event, whenSec, secPerBeat);
+      } else if (event.instrument === 'bass') {
+        triggerBassSampled(ctx, buses, decodedBank, event, whenSec, secPerBeat, trackers.bass);
+      } else if (event.instrument === 'drums') {
+        triggerDrumSampled(ctx, buses, decodedBank, event, whenSec, trackers.drums);
+      }
+      return;
+    }
+
     if (event.instrument === 'piano') {
       triggerPiano(ctx, buses, event, whenSec, secPerBeat);
     } else if (event.instrument === 'guitar') {
@@ -605,6 +802,20 @@
     let buses = null;
     let stateRef = null;
     let timeline = null;
+
+    // Sound mode & bundled FluidR3_GM sample bank state
+    let soundMode = 'sampled'; // 'sampled' | 'synth'
+    let manifestData = null;
+    const rawSampleBytes = new Map(); // url -> ArrayBuffer
+    let liveDecodedBank = null;
+    let fetchPromise = null;
+    let decodePromise = null;
+    const sampleStatus = {
+      state: 'idle', // 'idle' | 'loading' | 'ready' | 'fallback'
+      loaded: 0,
+      total: 48,
+      packName: 'FluidR3_GM'
+    };
 
     const mixerState = {
       piano:  { volume: 0.78, muted: false, solo: false },
@@ -638,8 +849,136 @@
     let callbacks = {
       onStateChange: null,
       onActivity: null,
-      onStop: null
+      onStop: null,
+      onSampleStatusChange: null
     };
+
+    function notifySampleStatus() {
+      if (callbacks.onSampleStatusChange) {
+        callbacks.onSampleStatusChange(Object.assign({}, sampleStatus));
+      }
+    }
+
+    async function fetchSampleAssets() {
+      if (fetchPromise) return fetchPromise;
+      if (typeof fetch !== 'function') {
+        sampleStatus.state = 'fallback';
+        notifySampleStatus();
+        return false;
+      }
+
+      fetchPromise = (async () => {
+        try {
+          sampleStatus.state = 'loading';
+          sampleStatus.loaded = 0;
+          notifySampleStatus();
+
+          const res = await fetch('samples/manifest.json');
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          manifestData = await res.json();
+
+          const urls = [];
+          const insts = manifestData.instruments || {};
+          for (const key of ['piano', 'guitar', 'bass']) {
+            if (insts[key] && insts[key].notes) {
+              Object.values(insts[key].notes).forEach((u) => urls.push(u));
+            }
+          }
+          if (insts.drums && insts.drums.hits) {
+            Object.values(insts.drums.hits).forEach((u) => urls.push(u));
+          }
+
+          sampleStatus.total = urls.length;
+          notifySampleStatus();
+
+          // Fetch in parallel batches of 8 for fast, smooth loading
+          const batchSize = 8;
+          for (let i = 0; i < urls.length; i += batchSize) {
+            const slice = urls.slice(i, i + batchSize);
+            await Promise.all(slice.map(async (url) => {
+              const r = await fetch(url);
+              if (!r.ok) throw new Error(`Failed ${url}`);
+              const ab = await r.arrayBuffer();
+              rawSampleBytes.set(url, ab);
+              sampleStatus.loaded++;
+              notifySampleStatus();
+            }));
+          }
+
+          if (audioCtx) {
+            await decodeSamplesForContext(audioCtx).then((bank) => {
+              liveDecodedBank = bank;
+            });
+          }
+          sampleStatus.state = 'ready';
+          notifySampleStatus();
+          return true;
+        } catch (_) {
+          sampleStatus.state = 'fallback';
+          notifySampleStatus();
+          return false;
+        }
+      })();
+
+      return fetchPromise;
+    }
+
+    async function decodeSamplesForContext(targetCtx) {
+      if (!manifestData || rawSampleBytes.size === 0) return null;
+      const bank = {
+        pitched: { piano: [], guitar: [], bass: [] },
+        drums: {}
+      };
+      const insts = manifestData.instruments || {};
+
+      for (const key of ['piano', 'guitar', 'bass']) {
+        const notesMap = (insts[key] && insts[key].notes) || {};
+        const entries = Object.entries(notesMap);
+        const decoded = await Promise.all(entries.map(async ([midiStr, url]) => {
+          const ab = rawSampleBytes.get(url);
+          if (!ab) return null;
+          try {
+            const audioBuf = await targetCtx.decodeAudioData(ab.slice(0));
+            return { midi: Number(midiStr), buffer: audioBuf };
+          } catch (_) {
+            return null;
+          }
+        }));
+        bank.pitched[key] = decoded.filter(Boolean).sort((a, b) => a.midi - b.midi);
+      }
+
+      const drumHits = (insts.drums && insts.drums.hits) || {};
+      await Promise.all(Object.entries(drumHits).map(async ([hitName, url]) => {
+        const ab = rawSampleBytes.get(url);
+        if (!ab) return;
+        try {
+          bank.drums[hitName] = await targetCtx.decodeAudioData(ab.slice(0));
+        } catch (_) {}
+      }));
+
+      return bank;
+    }
+
+    function ensureLiveDecodedBank() {
+      if (liveDecodedBank || !audioCtx || rawSampleBytes.size === 0 || decodePromise) return;
+      decodePromise = decodeSamplesForContext(audioCtx).then((bank) => {
+        liveDecodedBank = bank;
+        decodePromise = null;
+        if (sampleStatus.state !== 'ready' && bank) {
+          sampleStatus.state = 'ready';
+          notifySampleStatus();
+        }
+      }).catch(() => {
+        decodePromise = null;
+      });
+    }
+
+    function getActiveDecodedBank() {
+      if (soundMode !== 'sampled') return null;
+      if (liveDecodedBank) return liveDecodedBank;
+      ensureLiveDecodedBank();
+      return null;
+    }
 
     function ensureContext() {
       if (!audioCtx) {
@@ -651,7 +990,28 @@
       if (audioCtx.state === 'suspended') {
         audioCtx.resume();
       }
+      ensureLiveDecodedBank();
       return audioCtx;
+    }
+
+    function setSoundMode(mode) {
+      soundMode = mode === 'synth' ? 'synth' : 'sampled';
+      if (soundMode === 'sampled' && sampleStatus.state === 'idle') {
+        fetchSampleAssets();
+      }
+      if (callbacks.onStateChange) callbacks.onStateChange();
+    }
+
+    function getSoundMode() {
+      return soundMode;
+    }
+
+    function getSampleStatus() {
+      return Object.assign({}, sampleStatus);
+    }
+
+    function preloadSamples() {
+      return fetchSampleAssets();
     }
 
     function applyMixerGains() {
@@ -788,9 +1148,10 @@
         ...barEvents.drums
       ];
 
+      const activeBank = getActiveDecodedBank();
       for (const ev of allEvents) {
         const whenSec = barStartSec + ev.timeBeats * secPerBeat;
-        scheduleEventOnBus(audioCtx, buses, ev, whenSec, secPerBeat, trackers);
+        scheduleEventOnBus(audioCtx, buses, ev, whenSec, secPerBeat, trackers, activeBank);
 
         if (callbacks.onActivity) {
           pendingActivityCallbacks.push({
@@ -926,22 +1287,23 @@
       const now = ctx.currentTime + 0.015;
       const guitarNotes = Chords.buildGuitarVoicing(parsedChord);
       const pianoVoicing = Chords.buildPianoVoicing(parsedChord, [], 3);
+      const activeBank = getActiveDecodedBank();
 
-      triggerGuitar(ctx, buses, {
+      scheduleEventOnBus(ctx, buses, {
         instrument: 'guitar',
         notes: guitarNotes,
         durationBeats: 1.5,
         velocity: 0.65,
         articulation: 'strumDown'
-      }, now, 0.55);
+      }, now, 0.55, trackers, activeBank);
 
-      triggerPiano(ctx, buses, {
+      scheduleEventOnBus(ctx, buses, {
         instrument: 'piano',
         notes: pianoVoicing.all,
         durationBeats: 1.3,
         velocity: 0.42,
         articulation: 'pad'
-      }, now, 0.55);
+      }, now, 0.55, trackers, activeBank);
     }
 
     // Export full arrangement (Intro + Main + Outro) to 16-bit PCM WAV Blob
@@ -969,6 +1331,16 @@
       const offCtx = new OfflineCtx(2, totalFrames, sampleRate);
       const offBuses = createMixerGraph(offCtx, offCtx.destination);
 
+      let offDecodedBank = null;
+      if (soundMode === 'sampled') {
+        if (sampleStatus.state === 'idle' || sampleStatus.state === 'loading') {
+          await fetchSampleAssets();
+        }
+        if (rawSampleBytes.size > 0) {
+          offDecodedBank = await decodeSamplesForContext(offCtx);
+        }
+      }
+
       const anySolo = Object.values(mixerState).some((ch) => ch.solo);
       for (const [name, ch] of Object.entries(mixerState)) {
         const active = anySolo ? (ch.solo && !ch.muted) : !ch.muted;
@@ -989,7 +1361,7 @@
           ...item.barEvents.drums
         ];
         for (const ev of evs) {
-          scheduleEventOnBus(offCtx, offBuses, ev, barStart + ev.timeBeats * secPerBeat, secPerBeat, offTrackers);
+          scheduleEventOnBus(offCtx, offBuses, ev, barStart + ev.timeBeats * secPerBeat, secPerBeat, offTrackers, offDecodedBank);
         }
       });
 
@@ -1057,6 +1429,10 @@
       setMetronome,
       setMixerChannel,
       getMixerState,
+      setSoundMode,
+      getSoundMode,
+      getSampleStatus,
+      preloadSamples,
       getVisualPosition,
       auditionChord,
       exportWav,
@@ -1068,6 +1444,7 @@
 
   const AudioEngineAPI = {
     createEngine,
+    findNearestPitchedSample,
     getGuitarStringBuffer,
     createMixerGraph
   };
