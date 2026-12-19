@@ -6,7 +6,7 @@
   <title>Transistor Backing Studio · 电吉他 Solo 伴奏工作站</title>
   <meta name="description" content="网页版电吉他 Solo 伴奏生成工作站：支持自定义和弦进行转译、拖拽编曲、16小节多轨时间轴、钢琴/民谣吉他/贝斯/架子鼓伴奏与动态指板音阶提示。" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231C1E22'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23E59A3B' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23E05246'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css?v=5" />
+  <link rel="stylesheet" href="css/style.css?v=6" />
 </head>
 <body>
   <div class="studio-shell">
@@ -128,6 +128,16 @@
             <option value="funk">Funk Groove (放克)</option>
             <option value="jazz">Jazz Swing (爵士)</option>
             <option value="ballad">Bossa / Ballad (抒情)</option>
+            <option value="metal">Hard Rock / Metal (硬摇滚 / 金属)</option>
+            <option value="neosoul">Neo-Soul / R&amp;B (新灵魂乐)</option>
+          </select>
+          <select id="swing-select" class="select-ctrl select-xs" aria-label="摇摆度 Swing" title="调节伴奏八分/十六分摇摆律动比例">
+            <option value="auto" selected>律动: 随风格</option>
+            <option value="0">直拍 (0%)</option>
+            <option value="25">轻摇摆 (25%)</option>
+            <option value="50">中度 Swing (50%)</option>
+            <option value="67">Shuffle (67%)</option>
+            <option value="80">重度 Shuffle (80%)</option>
           </select>
         </div>
 
@@ -192,7 +202,7 @@
 
             <div class="th-inst-row" data-track="piano">
               <div class="th-inst-top">
-                <span class="th-inst-name"><i class="track-dot piano"></i>钢琴 Piano <i id="led-piano" class="activity-led"></i></span>
+                <span class="th-inst-name"><i class="track-dot piano"></i><select id="keys-voice-select" class="keys-voice-select" aria-label="键盘轨音色" title="切换键盘轨音色（原声钢琴 / Rhodes 电钢琴 / Hammond 风琴）"><option value="piano" selected>钢琴 Piano</option><option value="ep">电钢 Rhodes</option><option value="organ">风琴 Organ</option></select> <i id="led-piano" class="activity-led"></i></span>
                 <div class="th-ms-group">
                   <button type="button" class="ms-btn mute" data-inst="piano" data-action="mute" title="静音">M</button>
                   <button type="button" class="ms-btn solo" data-inst="piano" data-action="solo" title="独奏">S</button>
@@ -286,6 +296,7 @@
             <div><strong>2. 精准坐标写法：</strong><code>1: Am7</code> (第1小节)、<code>1-4: Am</code> (1~4小节)、<code>2.3: G7</code> (第2小节第3拍)、<code>4.3-4.4: E7</code></div>
             <div><strong>3. 前奏 / 尾奏：</strong><code>intro: | Dm7 | A7 |</code> 或 <code>outro 1.3: G7</code>（留空则为纯架子鼓）</div>
             <div><strong>4. 级数和弦：</strong>可写 <code>| i | VI | III | V7 |</code> 或 <code>| ii7 | V7 | Imaj7 |</code> 自动按当前调性转译</div>
+            <div><strong>5. 演奏切口与抢拍：</strong>和弦后加 <code>!</code> 如 <code>E7!</code> 为全乐队齐奏停顿（留白供吉他加花）；加 <code>^</code> 如 <code>^Fmaj7</code> 为提前半拍抢拍切分</div>
           </div>
 
           <textarea id="dsl-input" class="dsl-textarea" spellcheck="false" aria-label="和弦进行转译文本"></textarea>
@@ -600,17 +611,17 @@
 
   <div id="studio-toast" class="studio-toast" role="status" aria-live="polite"></div>
 
-  <script src="js/chords.js?v=5"></script>
-  <script src="js/patterns.js?v=5"></script>
-  <script src="js/audio-engine.js?v=5"></script>
-  <script src="js/fretboard.js?v=5"></script>
-  <script src="js/storage.js?v=5"></script>
-  <script src="js/speed-trainer.js?v=5"></script>
-  <script src="js/guitar-rig.js?v=5"></script>
-  <script src="js/recorder.js?v=5"></script>
-  <script src="js/midi-export.js?v=5"></script>
-  <script src="js/ear-trainer.js?v=5"></script>
-  <script src="js/workspace-modes.js?v=5"></script>
-  <script src="js/app.js?v=5"></script>
+  <script src="js/chords.js?v=6"></script>
+  <script src="js/patterns.js?v=6"></script>
+  <script src="js/audio-engine.js?v=6"></script>
+  <script src="js/fretboard.js?v=6"></script>
+  <script src="js/storage.js?v=6"></script>
+  <script src="js/speed-trainer.js?v=6"></script>
+  <script src="js/guitar-rig.js?v=6"></script>
+  <script src="js/recorder.js?v=6"></script>
+  <script src="js/midi-export.js?v=6"></script>
+  <script src="js/ear-trainer.js?v=6"></script>
+  <script src="js/workspace-modes.js?v=6"></script>
+  <script src="js/app.js?v=6"></script>
 </body>
 </html>

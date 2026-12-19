@@ -103,15 +103,15 @@
 
 ---
 
-### [ ] Phase 5：伴奏音乐性与电吉他曲风扩展（Metal & Neo-Soul / 键盘音色 / 齐奏停顿 & 抢拍 / Swing 摇摆度）
+### [x] Phase 5：伴奏音乐性与电吉他曲风扩展（Metal & Neo-Soul / 键盘音色 / 齐奏停顿 & 抢拍 / Swing 摇摆度）
 - **涉及文件**：`js/chords.js`、`js/patterns.js`、`js/audio-engine.js`、`js/midi-export.js`、`js/storage.js`、`js/workspace-modes.js`、`js/app.js`、`index.html`、`css/style.css`、`tests/run-tests.mjs`
 - **任务清单**：
-  - [ ] **新增电吉他核心曲风**：扩展 `Hard Rock / Metal`（强力和弦闷音 Palm-Mute 推进、双踩鼓组与过门）与 `Neo-Soul / R&B`（灵动七九和弦切分、律动口袋贝斯与军鼓边击），并配套精选预设。
-  - [ ] **键盘轨音色切换（Grand Piano / Rhodes EP / Hammond Organ）**：在不增加顶栏复杂度的前提下，于钢琴轨道头内嵌紧凑音色切换器，支持原声钢琴、复古 Rhodes 电钢琴与 Hammond 风琴铺底（同步适配 Web Audio 双引擎与 MIDI GM Program 导出）。
-  - [ ] **乐队齐奏停顿（Stop-Time `!`）与八分抢拍（Anticipation `^`）**：DSL 与节拍编辑支持 `E7!`（首拍全乐队齐奏重音后留白，供吉他无伴奏 Solo 加花）与 `^Fmaj7`（提前半拍切分抢拍），并在转调、分享与大谱视图中完整保留。
-  - [ ] **摇摆度（Swing %）微调控制**：在 `创作编曲` 风格区提供 `随风格 / 直拍 0% / 轻摇摆 25% / 中度 Swing 50% / Shuffle 67% / 重度 Shuffle 80%` 律动控制。
-  - [ ] 完成单元测试与浏览器实测验收，更新 `ROADMAP.md` 并推送至 `origin/main`。
-- **提交记录**：_待完成_
+  - [x] **新增电吉他核心曲风**：扩展 `Hard Rock / Metal`（强力和弦闷音 Palm-Mute 推进、双踩鼓组与过门）与 `Neo-Soul / R&B`（灵动七九和弦切分、律动口袋贝斯与军鼓边击），并配套精选预设。
+  - [x] **键盘轨音色切换（Grand Piano / Rhodes EP / Hammond Organ）**：在不增加顶栏复杂度的前提下，于钢琴轨道头内嵌紧凑音色切换器，支持原声钢琴、复古 Rhodes 电钢琴与 Hammond 风琴铺底（同步适配 Web Audio 双引擎与 MIDI GM Program 导出）。
+  - [x] **乐队齐奏停顿（Stop-Time `!`）与八分抢拍（Anticipation `^`）**：DSL 与节拍编辑支持 `E7!`（首拍全乐队齐奏重音后留白，供吉他无伴奏 Solo 加花）与 `^Fmaj7`（提前半拍切分抢拍），并在转调、分享与大谱视图中完整保留。
+  - [x] **摇摆度（Swing %）微调控制**：在 `创作编曲` 风格区提供 `随风格 / 直拍 0% / 轻摇摆 25% / 中度 Swing 50% / Shuffle 67% / 重度 Shuffle 80%` 律动控制。
+  - [x] 完成单元测试与浏览器实测验收，更新 `ROADMAP.md` 并推送至 `origin/main`。
+- **提交记录**：已完成并推送至 `origin/main`（Phase 5 Metal & Neo-Soul 曲风、Rhodes/Organ 键盘音色、齐奏停顿/抢拍与 Swing 摇摆度控制）
 
 ---
 

@@ -194,38 +194,92 @@
   }
 
   // Voice synthesis functions
+  function triggerOrganVoice(ctx, dest, event, whenSec, secPerBeat) {
+    const durSec = Math.max(0.14, event.durationBeats * secPerBeat);
+    const vel = Math.min(1, Math.max(0.08, event.velocity || 0.58));
+    const notes = event.notes || [];
+    if (!notes.length) return;
+    const perNoteGain = (0.24 * vel) / Math.sqrt(Math.max(1, notes.length));
+
+    const lpf = ctx.createBiquadFilter();
+    lpf.type = 'lowpass';
+    lpf.frequency.value = 2300;
+    lpf.Q.value = 0.7;
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, whenSec);
+    env.gain.linearRampToValueAtTime(1, whenSec + 0.012);
+    env.gain.setValueAtTime(1, whenSec + Math.max(0.02, durSec));
+    env.gain.exponentialRampToValueAtTime(0.0001, whenSec + durSec + 0.05);
+
+    lpf.connect(env);
+    env.connect(dest);
+
+    const stopAt = whenSec + durSec + 0.07;
+    for (const midi of notes) {
+      const freq = midiToFreq(midi);
+      const drawbars = [
+        { mult: 1, gain: 0.50 * perNoteGain, detune: 0 },
+        { mult: 2, gain: 0.26 * perNoteGain, detune: 3 },
+        { mult: 3, gain: 0.14 * perNoteGain, detune: -2 }
+      ];
+      for (const db of drawbars) {
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq * db.mult, whenSec);
+        if (db.detune) osc.detune.setValueAtTime(db.detune, whenSec);
+        const g = ctx.createGain();
+        g.gain.value = db.gain;
+        osc.connect(g);
+        g.connect(lpf);
+        osc.start(whenSec);
+        osc.stop(stopAt);
+      }
+    }
+  }
+
   function triggerPiano(ctx, buses, event, whenSec, secPerBeat) {
     const dest = buses.channels.piano.input;
+    const voice = event.keysVoice || 'piano';
+    if (voice === 'organ') {
+      triggerOrganVoice(ctx, dest, event, whenSec, secPerBeat);
+      return;
+    }
+
     const durSec = Math.max(0.14, event.durationBeats * secPerBeat);
     const vel = Math.min(1, Math.max(0.08, event.velocity || 0.6));
     const notes = event.notes || [];
-    const perNoteGain = (0.28 * vel) / Math.sqrt(Math.max(1, notes.length));
+    const isEp = voice === 'ep';
+    const perNoteGain = ((isEp ? 0.32 : 0.28) * vel) / Math.sqrt(Math.max(1, notes.length));
 
     for (const midi of notes) {
       const freq = midiToFreq(midi);
 
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
-      filter.Q.value = 0.8;
-      filter.frequency.setValueAtTime(1400 + vel * 2400, whenSec);
-      filter.frequency.exponentialRampToValueAtTime(650, whenSec + Math.min(1.2, durSec + 0.25));
+      filter.Q.value = isEp ? 1.15 : 0.8;
+      if (isEp) {
+        filter.frequency.setValueAtTime(1900, whenSec);
+      } else {
+        filter.frequency.setValueAtTime(1400 + vel * 2400, whenSec);
+        filter.frequency.exponentialRampToValueAtTime(650, whenSec + Math.min(1.2, durSec + 0.25));
+      }
 
       const env = ctx.createGain();
       env.gain.setValueAtTime(0.0001, whenSec);
       env.gain.linearRampToValueAtTime(perNoteGain, whenSec + 0.008);
-      env.gain.exponentialRampToValueAtTime(Math.max(0.001, perNoteGain * 0.48), whenSec + Math.min(0.45, durSec * 0.6));
-      env.gain.exponentialRampToValueAtTime(0.0001, whenSec + durSec + 0.16);
+      env.gain.exponentialRampToValueAtTime(Math.max(0.001, perNoteGain * (isEp ? 0.56 : 0.48)), whenSec + Math.min(0.45, durSec * 0.6));
+      env.gain.exponentialRampToValueAtTime(0.0001, whenSec + durSec + (isEp ? 0.24 : 0.16));
 
-      // Fundamental + warm upper harmonic
       const osc1 = ctx.createOscillator();
-      osc1.type = 'triangle';
+      osc1.type = isEp ? 'sine' : 'triangle';
       osc1.frequency.setValueAtTime(freq, whenSec);
 
       const osc2 = ctx.createOscillator();
-      osc2.type = 'sine';
+      osc2.type = isEp ? 'triangle' : 'sine';
       osc2.frequency.setValueAtTime(freq * 2, whenSec);
       const osc2Gain = ctx.createGain();
-      osc2Gain.gain.value = 0.22;
+      osc2Gain.gain.value = isEp ? 0.16 : 0.22;
 
       osc1.connect(filter);
       osc2.connect(osc2Gain);
@@ -233,11 +287,26 @@
       filter.connect(env);
       env.connect(dest);
 
-      const stopAt = whenSec + durSec + 0.2;
+      const stopAt = whenSec + durSec + (isEp ? 0.28 : 0.2);
       osc1.start(whenSec);
       osc2.start(whenSec);
       osc1.stop(stopAt);
       osc2.stop(stopAt);
+
+      // Subtle glassy Rhodes bell-tine attack ping
+      if (isEp) {
+        const tine = ctx.createOscillator();
+        tine.type = 'sine';
+        tine.frequency.setValueAtTime(freq * 6, whenSec);
+        const tineEnv = ctx.createGain();
+        tineEnv.gain.setValueAtTime(0.0001, whenSec);
+        tineEnv.gain.linearRampToValueAtTime(0.045 * vel, whenSec + 0.003);
+        tineEnv.gain.exponentialRampToValueAtTime(0.0001, whenSec + 0.058);
+        tine.connect(tineEnv);
+        tineEnv.connect(dest);
+        tine.start(whenSec);
+        tine.stop(whenSec + 0.07);
+      }
     }
   }
 
@@ -270,26 +339,30 @@
 
     const notes = event.notes || [];
     if (!notes.length) return;
-    const durSec = Math.max(0.18, event.durationBeats * secPerBeat);
+    const isPalmMute = event.articulation === 'palmMute';
+    const durSec = isPalmMute
+      ? Math.min(0.14, Math.max(0.07, event.durationBeats * secPerBeat * 0.65))
+      : Math.max(0.18, event.durationBeats * secPerBeat);
     const stagger = event.articulation === 'arp'
       ? 0
-      : (event.articulation === 'strumUp' ? 0.010 : 0.014);
+      : (isPalmMute ? 0.005 : (event.articulation === 'strumUp' ? 0.010 : 0.014));
 
-    // Shared acoustic body resonance filter per strum
+    // Shared body / palm-mute cabinet resonance filter per strum
     const bodyLow = ctx.createBiquadFilter();
     bodyLow.type = 'peaking';
-    bodyLow.frequency.value = 185;
-    bodyLow.Q.value = 1.2;
-    bodyLow.gain.value = 3.2;
+    bodyLow.frequency.value = isPalmMute ? 145 : 185;
+    bodyLow.Q.value = isPalmMute ? 1.4 : 1.2;
+    bodyLow.gain.value = isPalmMute ? 4.2 : 3.2;
 
     const bodyAir = ctx.createBiquadFilter();
     bodyAir.type = 'lowpass';
-    bodyAir.frequency.value = 5800;
+    bodyAir.frequency.value = isPalmMute ? 560 : 5800;
+    if (isPalmMute) bodyAir.Q.value = 1.3;
 
     bodyLow.connect(bodyAir);
     bodyAir.connect(dest);
 
-    const perStringGain = (0.36 * vel) / Math.sqrt(Math.max(1, notes.length * 0.65));
+    const perStringGain = ((isPalmMute ? 0.44 : 0.36) * vel) / Math.sqrt(Math.max(1, notes.length * 0.65));
 
     notes.forEach((midi, idx) => {
       const t = whenSec + idx * stagger;
@@ -300,13 +373,14 @@
       const env = ctx.createGain();
       env.gain.setValueAtTime(perStringGain, t);
       const releaseStart = t + Math.min(buf.duration - 0.14, durSec);
+      const tail = isPalmMute ? 0.06 : 0.18;
       env.gain.setValueAtTime(perStringGain, Math.max(t + 0.02, releaseStart));
-      env.gain.exponentialRampToValueAtTime(0.0001, Math.min(t + buf.duration, releaseStart + 0.18));
+      env.gain.exponentialRampToValueAtTime(0.0001, Math.min(t + buf.duration, releaseStart + tail));
 
       src.connect(env);
       env.connect(bodyLow);
       src.start(t);
-      src.stop(Math.min(t + buf.duration, releaseStart + 0.22));
+      src.stop(Math.min(t + buf.duration, releaseStart + tail + 0.04));
     });
   }
 
@@ -609,16 +683,33 @@
   }
 
   function triggerPianoSampled(ctx, buses, decodedBank, event, whenSec, secPerBeat) {
+    const voice = event.keysVoice || 'piano';
+    const dest = buses.channels.piano.input;
+    if (voice === 'organ') {
+      triggerOrganVoice(ctx, dest, event, whenSec, secPerBeat);
+      return;
+    }
+
     const list = decodedBank && decodedBank.pitched && decodedBank.pitched.piano;
     if (!list || !list.length) {
       triggerPiano(ctx, buses, event, whenSec, secPerBeat);
       return;
     }
-    const dest = buses.channels.piano.input;
+    const isEp = voice === 'ep';
     const durSec = Math.max(0.16, event.durationBeats * secPerBeat);
     const vel = Math.min(1, Math.max(0.1, event.velocity || 0.6));
     const notes = event.notes || [];
-    const perNoteGain = (1.45 * vel) / Math.sqrt(Math.max(1, notes.length * 0.85));
+    const perNoteGain = ((isEp ? 1.55 : 1.45) * vel) / Math.sqrt(Math.max(1, notes.length * 0.85));
+
+    let epBus = dest;
+    if (isEp) {
+      const epFilter = ctx.createBiquadFilter();
+      epFilter.type = 'lowpass';
+      epFilter.frequency.value = 1850;
+      epFilter.Q.value = 1.25;
+      epFilter.connect(dest);
+      epBus = epFilter;
+    }
 
     for (const midi of notes) {
       const match = findNearestPitchedSample(list, midi);
@@ -632,12 +723,27 @@
       const holdDur = Math.min(Math.max(0.08, durSec), Math.max(0.1, maxBufDur - 0.18));
       env.gain.setValueAtTime(perNoteGain, whenSec);
       env.gain.setValueAtTime(perNoteGain, whenSec + holdDur);
-      env.gain.exponentialRampToValueAtTime(0.0001, Math.min(whenSec + maxBufDur, whenSec + holdDur + 0.24));
+      env.gain.exponentialRampToValueAtTime(0.0001, Math.min(whenSec + maxBufDur, whenSec + holdDur + (isEp ? 0.3 : 0.24)));
 
       src.connect(env);
-      env.connect(dest);
+      env.connect(epBus);
       src.start(whenSec);
-      src.stop(Math.min(whenSec + maxBufDur, whenSec + holdDur + 0.26));
+      src.stop(Math.min(whenSec + maxBufDur, whenSec + holdDur + (isEp ? 0.32 : 0.26)));
+
+      if (isEp) {
+        const freq = midiToFreq(midi);
+        const tine = ctx.createOscillator();
+        tine.type = 'sine';
+        tine.frequency.setValueAtTime(freq * 6, whenSec);
+        const tineEnv = ctx.createGain();
+        tineEnv.gain.setValueAtTime(0.0001, whenSec);
+        tineEnv.gain.linearRampToValueAtTime(0.042 * vel, whenSec + 0.003);
+        tineEnv.gain.exponentialRampToValueAtTime(0.0001, whenSec + 0.055);
+        tine.connect(tineEnv);
+        tineEnv.connect(dest);
+        tine.start(whenSec);
+        tine.stop(whenSec + 0.068);
+      }
     }
   }
 
@@ -654,12 +760,33 @@
     const dest = buses.channels.guitar.input;
     const notes = event.notes || [];
     if (!notes.length) return;
-    const durSec = Math.max(0.18, event.durationBeats * secPerBeat);
+    const isPalmMute = event.articulation === 'palmMute';
+    const durSec = isPalmMute
+      ? Math.min(0.14, Math.max(0.07, event.durationBeats * secPerBeat * 0.65))
+      : Math.max(0.18, event.durationBeats * secPerBeat);
     const vel = Math.min(1, Math.max(0.1, event.velocity || 0.6));
     const stagger = event.articulation === 'arp'
       ? 0
-      : (event.articulation === 'strumUp' ? 0.010 : 0.014);
-    const perStringGain = (1.28 * vel) / Math.sqrt(Math.max(1, notes.length * 0.7));
+      : (isPalmMute ? 0.005 : (event.articulation === 'strumUp' ? 0.010 : 0.014));
+    const perStringGain = ((isPalmMute ? 1.55 : 1.28) * vel) / Math.sqrt(Math.max(1, notes.length * 0.7));
+
+    let targetNode = dest;
+    if (isPalmMute) {
+      const thump = ctx.createBiquadFilter();
+      thump.type = 'peaking';
+      thump.frequency.value = 145;
+      thump.Q.value = 1.4;
+      thump.gain.value = 4.5;
+
+      const lpf = ctx.createBiquadFilter();
+      lpf.type = 'lowpass';
+      lpf.frequency.value = 560;
+      lpf.Q.value = 1.3;
+
+      thump.connect(lpf);
+      lpf.connect(dest);
+      targetNode = thump;
+    }
 
     notes.forEach((midi, idx) => {
       const match = findNearestPitchedSample(list, midi);
@@ -671,15 +798,16 @@
 
       const env = ctx.createGain();
       const maxBufDur = match.buffer.duration / match.playbackRate;
-      const holdDur = Math.min(Math.max(0.08, durSec), Math.max(0.1, maxBufDur - 0.16));
+      const holdDur = Math.min(Math.max(isPalmMute ? 0.04 : 0.08, durSec), Math.max(0.08, maxBufDur - 0.16));
+      const tail = isPalmMute ? 0.065 : 0.22;
       env.gain.setValueAtTime(perStringGain, t);
       env.gain.setValueAtTime(perStringGain, t + holdDur);
-      env.gain.exponentialRampToValueAtTime(0.0001, Math.min(t + maxBufDur, t + holdDur + 0.22));
+      env.gain.exponentialRampToValueAtTime(0.0001, Math.min(t + maxBufDur, t + holdDur + tail));
 
       src.connect(env);
-      env.connect(dest);
+      env.connect(targetNode);
       src.start(t);
-      src.stop(Math.min(t + maxBufDur, t + holdDur + 0.24));
+      src.stop(Math.min(t + maxBufDur, t + holdDur + tail + 0.02));
     });
   }
 

@@ -417,9 +417,28 @@
       return { valid: true, type: 'repeat', symbol: '%', raw };
     }
 
+    // Extract optional articulation markers: ! (Stop-Time break) and ^ (8th-note anticipation)
+    let anticipate = false;
+    let stopTime = false;
+    let coreNorm = norm;
+    while (coreNorm.startsWith('^') || coreNorm.startsWith('!')) {
+      if (coreNorm[0] === '^') anticipate = true;
+      if (coreNorm[0] === '!') stopTime = true;
+      coreNorm = coreNorm.slice(1);
+    }
+    while (coreNorm.endsWith('!') || coreNorm.endsWith('^')) {
+      const ch = coreNorm[coreNorm.length - 1];
+      if (ch === '!') stopTime = true;
+      if (ch === '^') anticipate = true;
+      coreNorm = coreNorm.slice(0, -1);
+    }
+    if (!coreNorm) {
+      return { valid: false, type: 'invalid', error: `无法识别的和弦 "${raw}"`, raw };
+    }
+
     // Attempt Roman numeral resolution if it doesn't start with A-G chord letter
-    let effectiveToken = norm;
-    const romanResolved = tryParseRomanToken(norm, songKey);
+    let effectiveToken = coreNorm;
+    const romanResolved = tryParseRomanToken(coreNorm, songKey);
     if (romanResolved) {
       effectiveToken = romanResolved;
     }
@@ -471,12 +490,16 @@
     const noteNames = intervals.map((iv) => pcToName(rootPc + iv, preferFlat));
 
     const canonicalSymbol = rootName + qDef.label + (bassName ? '/' + bassName : '');
+    const tokenSymbol = (anticipate ? '^' : '') + canonicalSymbol + (stopTime ? '!' : '');
 
     const result = {
       valid: true,
       type: 'chord',
       raw,
       symbol: canonicalSymbol,
+      tokenSymbol,
+      stopTime,
+      anticipate,
       rootName,
       rootPc,
       bassName: bassName || rootName,
@@ -776,7 +799,7 @@
         const fallback = prevBarBeats && prevBarBeats[0] && prevBarBeats[0] !== 'hold' ? prevBarBeats[0] : 'NC';
         items.push({ value: fallback, dur });
       } else {
-        items.push({ value: parsed.symbol, dur });
+        items.push({ value: parsed.tokenSymbol || parsed.symbol, dur });
       }
     }
 
@@ -1322,6 +1345,38 @@
       dsl: '| Dm7 | Gm7 | C7 | Fmaj7 |\n| Bbmaj7 | Gm7 | A7sus4 | A7 |\n\nintro: | Dm7 | A7 |\noutro: | Dm9 | Dm9 |'
     },
     {
+      id: 'metal-em',
+      name: '硬摇滚 / 金属 Riff (E Minor Gallop & Break)',
+      bpm: 132,
+      beatsPerBar: 4,
+      genre: 'metal',
+      keysVoice: 'organ',
+      swingAmount: 'auto',
+      complexity: 4,
+      songKey: { root: 'E', mode: 'minor' },
+      introEnabled: true,
+      introBars: 2,
+      outroEnabled: true,
+      outroBars: 2,
+      dsl: '| E5 | E5 | C5 | D5 B7! |\n| E5 | G5 | C5 ^D5 | E5! |'
+    },
+    {
+      id: 'neosoul-fm',
+      name: 'Neo-Soul 灵动律动 (F Minor Rhodes R&B)',
+      bpm: 86,
+      beatsPerBar: 4,
+      genre: 'neosoul',
+      keysVoice: 'ep',
+      swingAmount: 'auto',
+      complexity: 4,
+      songKey: { root: 'F', mode: 'minor' },
+      introEnabled: true,
+      introBars: 2,
+      outroEnabled: true,
+      outroBars: 2,
+      dsl: '| Fm9 | Dbmaj9 | Bbm9 | C7#9 |\n| Fm9 | Ab13 | Dbmaj9 ^C7b9 | Fm9 |'
+    },
+    {
       id: 'blank-4',
       name: '空白 4 小节模板 (自由拖拽输入)',
       bpm: 100,
@@ -1449,7 +1504,7 @@
     const bassSuffix = parsed.hasSlashBass && newBassPc !== null
       ? '/' + pcToName(newBassPc, preferFlat)
       : '';
-    return rootName + qDef.label + bassSuffix;
+    return (parsed.anticipate ? '^' : '') + rootName + qDef.label + bassSuffix + (parsed.stopTime ? '!' : '');
   }
 
   function transposeSections(sections, fromKey, toKey) {

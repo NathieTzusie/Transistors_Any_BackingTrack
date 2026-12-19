@@ -178,9 +178,9 @@ test('Pattern generator enforces Drums-Only Intro/Outro when empty, and plays ch
   assert.ok(tl2.sections.outro[0].bass.length > 0);
 });
 
-test('Pattern generator covers all 5 genres x 5 complexity levels and triggers mid-bar chord changes even at Lv.1', () => {
+test('Pattern generator covers all 7 genres x 5 complexity levels and triggers mid-bar chord changes even at Lv.1', () => {
   const genres = Object.keys(Patterns.GENRES);
-  assert.deepEqual(genres.sort(), ['ballad', 'blues', 'funk', 'jazz', 'rock']);
+  assert.deepEqual(genres.sort(), ['ballad', 'blues', 'funk', 'jazz', 'metal', 'neosoul', 'rock']);
 
   for (const genre of genres) {
     let lv1Count = 0;
@@ -1076,6 +1076,184 @@ test('EarTrainer generates functional quizzes, recognizes secondary dominants, t
   assert.equal(session.getState().completed, true);
   assert.equal(session.getState().stats.solvedCount, 2);
   assert.equal(session.getState().stats.streak, 0); // hadMistake prevented clean streak bump
+});
+
+test('Stop-Time (!), Anticipation (^), transposition preservation, and Swing % override work accurately', () => {
+  const stopParsed = Chords.parseChord('E7!');
+  assert.equal(stopParsed.valid, true);
+  assert.equal(stopParsed.symbol, 'E7');
+  assert.equal(stopParsed.stopTime, true);
+  assert.equal(stopParsed.anticipate, false);
+  assert.equal(stopParsed.tokenSymbol, 'E7!');
+
+  const antLead = Chords.parseChord('^Fmaj7');
+  const antTrail = Chords.parseChord('Fmaj7^');
+  assert.equal(antLead.symbol, 'Fmaj7');
+  assert.equal(antLead.anticipate, true);
+  assert.equal(antLead.tokenSymbol, '^Fmaj7');
+  assert.equal(antTrail.anticipate, true);
+  assert.equal(antTrail.tokenSymbol, '^Fmaj7');
+
+  assert.equal(
+    Chords.transposeChordToken('E7!', { root: 'A', mode: 'minor' }, { root: 'B', mode: 'minor' }),
+    'F#7!'
+  );
+  assert.equal(
+    Chords.transposeChordToken('^Fmaj7', { root: 'C', mode: 'major' }, { root: 'D', mode: 'major' }),
+    '^Gmaj7'
+  );
+
+  // Stop-Time bar: synchronized staccato hit on beat 0 across all 4 instruments, silent rest of bar
+  const stopTr = Chords.transpileProgression('| E7! |', {
+    beatsPerBar: 4,
+    maxMainBars: 16,
+    songKey: { root: 'A', mode: 'minor' }
+  });
+  assert.equal(stopTr.ok, true);
+  assert.equal(stopTr.sections.main[0].beats[0], 'E7!');
+  const stopTl = Patterns.generateTimelineEvents({
+    bpm: 112,
+    beatsPerBar: 4,
+    genre: 'rock',
+    complexity: 4,
+    songKey: { root: 'A', mode: 'minor' },
+    introEnabled: false,
+    outroEnabled: false,
+    sections: { intro: [], main: stopTr.sections.main, outro: [] }
+  });
+  for (const inst of ['piano', 'guitar', 'bass', 'drums']) {
+    const evs = stopTl.sections.main[0][inst];
+    assert.ok(evs.length >= 1, `Expected Stop-Time hit for ${inst}`);
+    assert.ok(evs.every((e) => e.timeBeats < 1), `Expected silence after Stop-Time hit on ${inst}`);
+    if (inst !== 'drums') {
+      assert.ok(evs[0].durationBeats <= 0.4, `Expected staccato Stop-Time hit for ${inst}`);
+    }
+  }
+
+  // Mid-bar and bar-line anticipation push 8th-note early
+  const antTr = Chords.transpileProgression('| C ^G | ^F |', {
+    beatsPerBar: 4,
+    maxMainBars: 16,
+    songKey: { root: 'C', mode: 'major' }
+  });
+  const antTl = Patterns.generateTimelineEvents({
+    bpm: 100,
+    beatsPerBar: 4,
+    genre: 'rock',
+    complexity: 3,
+    songKey: { root: 'C', mode: 'major' },
+    introEnabled: false,
+    outroEnabled: false,
+    sections: { intro: [], main: antTr.sections.main, outro: [] }
+  });
+  assert.ok(antTl.sections.main[0].piano.some((e) => Math.abs(e.timeBeats - 1.5) < 1e-6));
+  assert.ok(antTl.sections.main[0].piano.some((e) => Math.abs(e.timeBeats - 3.5) < 1e-6));
+  for (const bar of antTl.sections.main) {
+    for (const inst of ['piano', 'guitar', 'bass', 'drums']) {
+      for (const e of bar[inst]) {
+        assert.ok(e.timeBeats >= 0 && e.timeBeats < 4, `Out-of-bounds timeBeats ${e.timeBeats}`);
+      }
+    }
+  }
+
+  // Swing % override math
+  assert.ok(Patterns.resolveSwingOffset('rock', 67, 4) > 0.15);
+  assert.equal(Patterns.resolveSwingOffset('blues', 0, 4), 0);
+  assert.equal(Patterns.resolveSwingOffset('blues', 67, 6), 0);
+});
+
+test('Metal & Neo-Soul genres, Rhodes/Organ voices, MIDI GM programs, and Storage/Share round-trip work accurately', () => {
+  const MidiExport = require('../js/midi-export.js');
+  const Storage = require('../js/storage.js');
+
+  assert.equal(Patterns.KEY_VOICES.length, 3);
+  for (const presetId of ['metal-em', 'neosoul-fm']) {
+    const preset = Chords.PRESETS.find((p) => p.id === presetId);
+    assert.ok(preset, `Expected preset ${presetId}`);
+    const tr = Chords.transpileProgression(preset.dsl, {
+      beatsPerBar: preset.beatsPerBar,
+      maxMainBars: 16,
+      songKey: preset.songKey
+    });
+    assert.equal(tr.ok, true);
+    for (let lv = 1; lv <= 5; lv++) {
+      const tl = Patterns.generateTimelineEvents({
+        bpm: preset.bpm,
+        beatsPerBar: preset.beatsPerBar,
+        genre: preset.genre,
+        keysVoice: preset.keysVoice,
+        swingAmount: preset.swingAmount,
+        complexity: lv,
+        songKey: preset.songKey,
+        introEnabled: false,
+        outroEnabled: false,
+        sections: { intro: [], main: tr.sections.main, outro: [] }
+      });
+      assert.equal(tl.keysVoice, preset.keysVoice);
+      if (preset.genre === 'metal' && lv >= 3) {
+        assert.ok(tl.sections.main[0].guitar.some((e) => e.articulation === 'palmMute'));
+      }
+      if (tl.sections.main[0].piano.length) {
+        assert.equal(tl.sections.main[0].piano[0].keysVoice, preset.keysVoice);
+      }
+    }
+  }
+
+  // Verify MIDI Track 1 name & GM Program for piano (0), ep (4), organ (16)
+  const tr = Chords.transpileProgression('| Fm9 | Dbmaj9 ^C7b9 |', {
+    beatsPerBar: 4,
+    maxMainBars: 16,
+    songKey: { root: 'F', mode: 'minor' }
+  });
+  const expectTrackNames = { piano: 'Piano', ep: 'Rhodes Electric Piano', organ: 'Hammond Organ' };
+  for (const kv of ['piano', 'ep', 'organ']) {
+    const st = {
+      bpm: 86,
+      beatsPerBar: 4,
+      genre: 'neosoul',
+      keysVoice: kv,
+      swingAmount: 67,
+      complexity: 4,
+      songKey: { root: 'F', mode: 'minor' },
+      introEnabled: false,
+      outroEnabled: false,
+      sections: { intro: [], main: tr.sections.main, outro: [] }
+    };
+    const tl = Patterns.generateTimelineEvents(st);
+    const bytes = MidiExport.exportTimelineToMidiBytes(st, tl);
+    const sum = MidiExport.parseMidiSummary(bytes);
+    assert.equal(sum.trackNames[1], expectTrackNames[kv]);
+    assert.equal(sum.noteOnCount, sum.noteOffCount);
+  }
+
+  // Storage & URL #share= preserve neosoul, keysVoice, swingAmount, and ^/! tokens
+  const shareState = {
+    customTitle: 'Neo-Soul Share',
+    bpm: 86,
+    beatsPerBar: 4,
+    genre: 'neosoul',
+    keysVoice: 'ep',
+    swingAmount: 67,
+    complexity: 4,
+    songKey: { root: 'F', mode: 'minor' },
+    introEnabled: false,
+    introBars: 2,
+    outroEnabled: false,
+    outroBars: 2,
+    sections: { intro: [], main: tr.sections.main, outro: [] }
+  };
+  const norm = Storage.normalizeEntry(shareState);
+  assert.equal(norm.genre, 'neosoul');
+  assert.equal(norm.keysVoice, 'ep');
+  assert.equal(norm.swingAmount, 67);
+
+  const hash = Storage.encodeShareHash(shareState, Chords);
+  const decoded = Storage.decodeShareHash(hash, Chords);
+  assert.equal(decoded.ok, true);
+  assert.equal(decoded.data.genre, 'neosoul');
+  assert.equal(decoded.data.keysVoice, 'ep');
+  assert.equal(decoded.data.swingAmount, 67);
+  assert.equal(decoded.data.transpiled.sections.main[1].beats[2], '^C7b9');
 });
 
 

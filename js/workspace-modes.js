@@ -65,7 +65,7 @@
       const rb = resolvedBeats && resolvedBeats[b];
       const hasChord = Boolean(rb && rb.chord);
       const isAttack = Boolean(rb && rb.isChordAttack);
-      const sym = hasChord ? rb.chord.symbol : 'N.C.';
+      const sym = hasChord ? (rb.token && rb.token !== 'hold' ? rb.token : (rb.chord.tokenSymbol || rb.chord.symbol)) : 'N.C.';
 
       if (b === 0) {
         segments.push({ startBeat: b, span: 1, symbol: sym, isChord: hasChord });

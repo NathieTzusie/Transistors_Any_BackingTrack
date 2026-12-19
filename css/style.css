@@ -2191,6 +2191,37 @@ button {
   padding: 3px 8px;
 }
 
+/* Phase 5: Inline Keys Voice selector & articulation badge accents */
+.keys-voice-select {
+  appearance: auto;
+  background: var(--bg-inset);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  padding: 1px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  max-width: 104px;
+}
+
+.keys-voice-select:hover,
+.keys-voice-select:focus {
+  border-color: var(--amber);
+  outline: none;
+}
+
+.chord-pill.is-stoptime {
+  border-color: rgba(224, 82, 70, 0.72);
+  color: #F6A49D;
+}
+
+.chord-pill.is-anticipate {
+  border-color: rgba(229, 154, 59, 0.78);
+  color: #F2C37D;
+}
+
 @media (max-width: 1020px) {
   .workbench-grid {
     grid-template-columns: 1fr;

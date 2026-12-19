@@ -245,9 +245,16 @@
       return buildTrackChunk(head.concat(notesToTrackEvents(notes, ch)));
     };
 
+    const keysVoice = (state && state.keysVoice) || 'piano';
+    const keysMeta = keysVoice === 'organ'
+      ? { name: 'Hammond Organ', program: 16 }
+      : (keysVoice === 'ep'
+        ? { name: 'Rhodes Electric Piano', program: 4 }
+        : { name: 'Piano', program: 0 });
+
     const tracks = [
       buildTrackChunk(conductorEvents),
-      buildInstTrack('Piano', 0, 0, 50, pianoNotes),
+      buildInstTrack(keysMeta.name, 0, keysMeta.program, 50, pianoNotes),
       buildInstTrack('Acoustic Guitar', 1, 25, 82, guitarNotes),
       buildInstTrack('Electric Bass', 2, 33, 64, bassNotes),
       buildInstTrack('Drums', 9, null, 64, drumNotes)

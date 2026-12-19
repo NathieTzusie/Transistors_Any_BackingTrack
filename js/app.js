@@ -11,6 +11,8 @@
     bpm: 108,
     beatsPerBar: 4,
     genre: 'rock',
+    keysVoice: 'piano',
+    swingAmount: 'auto',
     complexity: 3,
     songKey: { root: 'A', mode: 'minor' },
     introEnabled: true,
@@ -87,7 +89,7 @@
       'btn-bars-dec', 'btn-bars-inc', 'main-bars-val', 'time-sig',
       'key-root', 'key-mode', 'auto-transpose-toggle', 'key-transpose-banner',
       'transpose-banner-msg', 'transpose-banner-preview', 'btn-confirm-transpose',
-      'btn-confirm-transpose-auto', 'btn-cancel-transpose', 'genre-select', 'complexity-pills',
+      'btn-confirm-transpose-auto', 'btn-cancel-transpose', 'genre-select', 'swing-select', 'keys-voice-select', 'complexity-pills',
       'intro-toggle', 'intro-bars', 'outro-toggle', 'outro-bars',
       'live-position-badge', 'live-complexity-tag', 'live-chord-symbol',
       'live-beat-dots', 'next-chord-symbol', 'live-scale-name', 'live-chord-tones',
@@ -266,6 +268,8 @@
       bpm: state.bpm,
       beatsPerBar: state.beatsPerBar,
       genre: state.genre,
+      keysVoice: state.keysVoice,
+      swingAmount: state.swingAmount,
       complexity: state.complexity,
       songKey: { root: state.songKey.root, mode: state.songKey.mode },
       introEnabled: state.introEnabled,
@@ -300,6 +304,8 @@
       state.bpm = userSaved.bpm;
       state.beatsPerBar = userSaved.beatsPerBar;
       state.genre = userSaved.genre;
+      state.keysVoice = userSaved.keysVoice || 'piano';
+      state.swingAmount = userSaved.swingAmount !== undefined ? userSaved.swingAmount : 'auto';
       state.complexity = userSaved.complexity;
       state.songKey = Object.assign({}, userSaved.songKey);
       state.introEnabled = userSaved.introEnabled;
@@ -335,6 +341,8 @@
     state.bpm = preset.bpm;
     state.beatsPerBar = preset.beatsPerBar;
     state.genre = preset.genre;
+    state.keysVoice = preset.keysVoice || 'piano';
+    state.swingAmount = preset.swingAmount !== undefined ? preset.swingAmount : 'auto';
     state.complexity = preset.complexity;
     state.songKey = Object.assign({}, preset.songKey);
     state.introEnabled = preset.introEnabled;
@@ -369,6 +377,16 @@
       el['auto-transpose-toggle'].checked = state.autoTransposeOnKeyChange;
     }
     el['genre-select'].value = state.genre;
+    if (el['swing-select']) {
+      el['swing-select'].value = state.swingAmount === 'auto' ? 'auto' : String(state.swingAmount);
+    }
+    if (el['keys-voice-select']) {
+      el['keys-voice-select'].value = state.keysVoice || 'piano';
+    }
+    const quickPianoPill = document.querySelector('#solo-quick-mixer [data-quick-inst="piano"]');
+    if (quickPianoPill) {
+      quickPianoPill.textContent = state.keysVoice === 'organ' ? '风琴' : (state.keysVoice === 'ep' ? '电钢琴' : '钢琴');
+    }
     el['intro-toggle'].checked = state.introEnabled;
     el['intro-bars'].value = String(state.introBars);
     el['intro-bars'].disabled = !state.introEnabled;
@@ -1292,13 +1310,17 @@
         let clearBtn = '';
 
         if (rb && rb.isChordAttack && rb.chord) {
-          pillClass = 'is-attack' + (rb.chord.symbol.length >= 5 ? ' is-long' : '');
-          pillLabel = rb.chord.symbol;
-          draggableAttr = `draggable="true" data-drag-chord="${escapeAttr(rb.chord.symbol)}"`;
+          const displaySym = (rb.token && rb.token !== 'hold') ? rb.token : (rb.chord.tokenSymbol || rb.chord.symbol);
+          pillClass = 'is-attack'
+            + (displaySym.length >= 5 ? ' is-long' : '')
+            + (rb.isStopHit ? ' is-stoptime' : '')
+            + (rb.isAnticipated ? ' is-anticipate' : '');
+          pillLabel = displaySym;
+          draggableAttr = `draggable="true" data-drag-chord="${escapeAttr(displaySym)}"`;
           clearBtn = `<button type="button" class="chord-pill-clear" data-clear-beat="1" title="清除该拍和弦">×</button>`;
         } else if (rb && rb.chord && rawTok === 'hold') {
           pillClass = 'is-hold';
-          pillLabel = '—';
+          pillLabel = rb.isStopSilence ? '·' : '—';
         }
 
         html.push(
@@ -2044,11 +2066,28 @@
       showToast('已保留原有和弦');
     });
 
-    // Genre & Complexity
+    // Genre, Swing, Keys Voice & Complexity
     el['genre-select'].addEventListener('change', (e) => {
       state.genre = e.target.value;
       refreshArrangementAndTimeline();
     });
+    if (el['swing-select']) {
+      el['swing-select'].addEventListener('change', (e) => {
+        const val = e.target.value;
+        state.swingAmount = val === 'auto' ? 'auto' : Number(val);
+        refreshArrangementAndTimeline();
+        showToast(val === 'auto' ? '摇摆度：随风格自动' : `摇摆度已设为 ${val}%`);
+      });
+    }
+    if (el['keys-voice-select']) {
+      el['keys-voice-select'].addEventListener('change', (e) => {
+        const voice = e.target.value;
+        state.keysVoice = ['piano', 'ep', 'organ'].includes(voice) ? voice : 'piano';
+        refreshArrangementAndTimeline();
+        const labels = { piano: '原声钢琴 (Piano)', ep: 'Rhodes 电钢琴', organ: 'Hammond 风琴' };
+        showToast(`键盘轨音色：${labels[state.keysVoice]}`);
+      });
+    }
 
     el['complexity-pills'].querySelectorAll('.pill-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -2858,6 +2897,8 @@
     state.bpm = d.bpm;
     state.beatsPerBar = d.beatsPerBar;
     state.genre = d.genre;
+    state.keysVoice = d.keysVoice || 'piano';
+    state.swingAmount = d.swingAmount !== undefined ? d.swingAmount : 'auto';
     state.complexity = d.complexity;
     state.songKey = Object.assign({}, d.songKey);
     state.introEnabled = d.introEnabled;

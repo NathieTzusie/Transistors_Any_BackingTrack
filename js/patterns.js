@@ -38,8 +38,28 @@
       shortName: '抒情 / 波萨',
       swing: 0,
       description: '温暖分解琶音与柔和鼓边敲击，适合慢板旋律与延音表达'
+    },
+    metal: {
+      id: 'metal',
+      name: 'Hard Rock / Metal',
+      shortName: '硬摇滚 / 金属',
+      swing: 0,
+      description: '紧致闷音强力和弦推进、双踩底鼓与极具冲击力的齐奏切口'
+    },
+    neosoul: {
+      id: 'neosoul',
+      name: 'Neo-Soul / R&B',
+      shortName: '新灵魂乐',
+      swing: 0.08,
+      description: '温暖灵动的七九和弦切分、口袋律动贝斯与松弛后仰鼓点'
     }
   };
+
+  const KEY_VOICES = [
+    { id: 'piano', name: '原声钢琴 (Piano)', gmProgram: 0 },
+    { id: 'ep',    name: 'Rhodes 电钢琴',     gmProgram: 4 },
+    { id: 'organ', name: 'Hammond 风琴',      gmProgram: 16 }
+  ];
 
   const COMPLEXITY_LEVELS = [
     { level: 1, name: 'Lv.1 极简', desc: '全音符铺底与稳定根音节拍，最容易听清和弦色彩' },
@@ -49,11 +69,19 @@
     { level: 5, name: 'Lv.5 复杂', desc: '专业录音室级演奏：半音行走贝斯、抢拍预置与动态加花' }
   ];
 
+  function resolveSwingOffset(genre, swingAmount, beatsPerBar) {
+    if (beatsPerBar === 6) return 0;
+    if (swingAmount === undefined || swingAmount === null || swingAmount === 'auto' || swingAmount === '') {
+      return (GENRES[genre] && GENRES[genre].swing) || 0;
+    }
+    const pct = Math.max(0, Math.min(100, Number(swingAmount) || 0));
+    return (pct / 100) * 0.255;
+  }
+
   // Calculate swing offset in beats for a 16th-note step (0..15 or 0..23 in 6/8)
-  function stepToTimeBeats(stepIdx, genre, beatsPerBar) {
+  function stepToTimeBeats(stepIdx, genre, beatsPerBar, swingAmount) {
     const base = stepIdx * 0.25;
-    if (beatsPerBar === 6) return base;
-    const swing = (GENRES[genre] && GENRES[genre].swing) || 0;
+    const swing = resolveSwingOffset(genre, swingAmount, beatsPerBar);
     if (!swing) return base;
     const mod4 = stepIdx % 4;
     if (mod4 === 2) return base + swing; // Swung offbeat 8th note
@@ -99,27 +127,63 @@
     return candidate;
   }
 
-  // Generate bar beat descriptors: resolved chord & attack flag at each beat
+  // Generate bar beat descriptors: resolved chord & attack/articulation flags at each beat
   function resolveBarBeats(barData, beatsPerBar, songKey, carryChord) {
     const rawBeats = (barData && barData.beats) || [];
     const resolved = [];
     let current = carryChord || null;
+    let activeStopMode = false;
 
     for (let b = 0; b < beatsPerBar; b++) {
       const token = rawBeats[b] || 'hold';
       if (token === 'NC') {
         current = null;
-        resolved.push({ beat: b, token: 'NC', chord: null, isChordAttack: false });
+        activeStopMode = false;
+        resolved.push({
+          beat: b,
+          token: 'NC',
+          chord: null,
+          isChordAttack: false,
+          isStopHit: false,
+          isStopSilence: false,
+          isAnticipated: false
+        });
       } else if (token === 'hold') {
-        resolved.push({ beat: b, token: 'hold', chord: current, isChordAttack: false });
+        resolved.push({
+          beat: b,
+          token: 'hold',
+          chord: current,
+          isChordAttack: false,
+          isStopHit: false,
+          isStopSilence: Boolean(current && activeStopMode),
+          isAnticipated: false
+        });
       } else {
         const parsed = Chords.parseChord(token, songKey);
         if (parsed.valid && parsed.type === 'chord') {
           current = parsed;
-          resolved.push({ beat: b, token: parsed.symbol, chord: parsed, isChordAttack: true });
+          activeStopMode = Boolean(parsed.stopTime);
+          resolved.push({
+            beat: b,
+            token: parsed.tokenSymbol || parsed.symbol,
+            chord: parsed,
+            isChordAttack: true,
+            isStopHit: activeStopMode,
+            isStopSilence: false,
+            isAnticipated: Boolean(parsed.anticipate)
+          });
         } else {
           current = null;
-          resolved.push({ beat: b, token: 'NC', chord: null, isChordAttack: false });
+          activeStopMode = false;
+          resolved.push({
+            beat: b,
+            token: 'NC',
+            chord: null,
+            isChordAttack: false,
+            isStopHit: false,
+            isStopSilence: false,
+            isAnticipated: false
+          });
         }
       }
     }
@@ -127,9 +191,32 @@
     return { resolved, exitChord: current };
   }
 
-  // --- PIANO EVENT GENERATOR ---
+  function isBeatAnticipated(ctx, beatIdx) {
+    if (beatIdx === 0 && ctx.prevBarAnticipatedBeat0) return true;
+    const rb = ctx.resolvedBeats && ctx.resolvedBeats[beatIdx];
+    return Boolean(beatIdx > 0 && rb && rb.isChordAttack && rb.isAnticipated);
+  }
+
+  function getAnticipatedNextChord(ctx, beatIdx) {
+    const { resolvedBeats, beatsPerBar, nextBarFirstChord } = ctx;
+    if (beatsPerBar === 6) return null;
+    if (beatIdx + 1 < beatsPerBar) {
+      const nextRb = resolvedBeats[beatIdx + 1];
+      if (nextRb && nextRb.isChordAttack && nextRb.isAnticipated && nextRb.chord) {
+        return nextRb.chord;
+      }
+      return null;
+    }
+    if (beatIdx === beatsPerBar - 1 && nextBarFirstChord && nextBarFirstChord.anticipate) {
+      return nextBarFirstChord;
+    }
+    return null;
+  }
+
+  // --- PIANO / KEYS EVENT GENERATOR ---
   function generatePianoBar(ctx) {
-    const { resolvedBeats, beatsPerBar, genre, complexity, prevPianoVoicing } = ctx;
+    const { resolvedBeats, beatsPerBar, genre, complexity, prevPianoVoicing, swingAmount } = ctx;
+    const keysVoice = ctx.keysVoice || 'piano';
     const events = [];
     let lastVoicing = prevPianoVoicing || [];
     const stepsPerBar = beatsPerBar * 4;
@@ -142,12 +229,13 @@
       return v;
     });
 
-    // Helper: push piano event
+    // Helper: push piano/keys event
     const addPiano = (stepIdx, durBeats, notes, vel, art) => {
       if (!notes || !notes.length) return;
       events.push({
         instrument: 'piano',
-        timeBeats: stepToTimeBeats(stepIdx, genre, beatsPerBar),
+        keysVoice,
+        timeBeats: stepToTimeBeats(stepIdx, genre, beatsPerBar, swingAmount),
         durationBeats: durBeats,
         notes,
         velocity: vel,
@@ -159,10 +247,36 @@
       const beatIdx = Math.floor(step / 4);
       const sub = step % 4;
       const rb = resolvedBeats[beatIdx];
-      if (!rb || !rb.chord) continue; // Strict NC / empty Intro-Outro silence
+
+      // Early 8th-note anticipation push for the upcoming chord (checked before stop-silence/NC)
+      const pushChord = sub === 2 ? getAnticipatedNextChord(ctx, beatIdx) : null;
+      if (pushChord) {
+        const pushVoicing = Chords.buildPianoVoicing(pushChord, lastVoicing, complexity);
+        addPiano(step, pushChord.stopTime ? 0.36 : 1.35, pushVoicing.all, pushChord.stopTime ? 0.78 : 0.66, pushChord.stopTime ? 'staccato' : 'comp');
+        continue;
+      }
+      if (sub === 3 && getAnticipatedNextChord(ctx, beatIdx)) {
+        continue;
+      }
+
+      if (!rb || !rb.chord || rb.isStopSilence) continue;
 
       const voicing = beatVoicings[beatIdx];
       if (!voicing) continue;
+
+      // Skip re-attacking beat if it was already anticipated half a beat earlier
+      if (isBeatAnticipated(ctx, beatIdx)) {
+        if (rb.isStopHit) continue;
+        if (sub === 0) continue;
+      }
+
+      // Synchronized Stop-Time break hit (!)
+      if (rb.isStopHit) {
+        if (sub === 0) {
+          addPiano(step, 0.35, voicing.all, 0.78, 'staccato');
+        }
+        continue;
+      }
 
       const isBarStart = step === 0;
       const isBeatStart = sub === 0;
@@ -171,13 +285,56 @@
       // Determine how long until next chord attack or bar end
       let beatsUntilNextChange = 1;
       for (let b = beatIdx + 1; b < beatsPerBar; b++) {
-        if (resolvedBeats[b].isChordAttack || !resolvedBeats[b].chord) break;
+        if (resolvedBeats[b].isChordAttack || !resolvedBeats[b].chord || resolvedBeats[b].isStopSilence) break;
         beatsUntilNextChange++;
       }
 
       if (complexity === 1) {
         if (isBarStart || isForcedAttack) {
           addPiano(step, Math.max(0.9, beatsUntilNextChange - 0.08), voicing.all, 0.56, 'pad');
+        }
+        continue;
+      }
+
+      if (genre === 'metal' && beatsPerBar !== 6) {
+        const low = voicing.leftHand[0] || 45;
+        const padNotes = [low, low + 7, low + 12];
+        if (isBarStart || isForcedAttack) {
+          addPiano(step, Math.max(1.2, beatsUntilNextChange - 0.1), padNotes, 0.54, 'pad');
+        } else if (complexity >= 4 && isBeatStart && beatIdx === 2) {
+          addPiano(step, 0.8, padNotes, 0.56, 'comp');
+        }
+        continue;
+      }
+
+      if (genre === 'neosoul' && beatsPerBar !== 6) {
+        const rh = voicing.rightHand;
+        if (complexity === 2) {
+          if (isBarStart || isForcedAttack) {
+            addPiano(step, Math.max(1.1, beatsUntilNextChange - 0.2), voicing.all, 0.62, 'pad');
+          } else if (step === 6) {
+            addPiano(step, 0.9, rh, 0.5, 'comp');
+          }
+        } else if (complexity === 3) {
+          if (isBarStart || isForcedAttack) {
+            addPiano(step, 1.3, voicing.all, 0.64, 'pad');
+          } else if (step === 6) {
+            addPiano(step, 0.95, rh, 0.56, 'comp');
+          } else if (step === 14) {
+            addPiano(step, 0.55, rh, 0.48, 'comp');
+          }
+        } else {
+          if (isBarStart || isForcedAttack) {
+            addPiano(step, 1.35, voicing.all, 0.66, 'pad');
+          } else if (step === 3 && complexity >= 5) {
+            addPiano(step, 0.35, [rh[rh.length - 1]], 0.42, 'arp');
+          } else if (step === 6) {
+            addPiano(step, 0.85, rh, 0.58, 'comp');
+          } else if (step === 11) {
+            addPiano(step, 0.45, rh.slice(0, 3), 0.48, 'comp');
+          } else if (step === 14) {
+            addPiano(step, 0.55, rh, 0.52, 'comp');
+          }
         }
         continue;
       }
@@ -337,7 +494,7 @@
 
   // --- ACOUSTIC GUITAR EVENT GENERATOR ---
   function generateGuitarBar(ctx) {
-    const { resolvedBeats, beatsPerBar, genre, complexity } = ctx;
+    const { resolvedBeats, beatsPerBar, genre, complexity, swingAmount } = ctx;
     const events = [];
     const stepsPerBar = beatsPerBar * 4;
 
@@ -348,13 +505,18 @@
 
     const addStrum = (stepIdx, durBeats, notes, vel, dir) => {
       if (dir !== 'mute' && (!notes || !notes.length)) return;
+      const art = dir === 'mute'
+        ? 'mute'
+        : (dir === 'palmMute'
+          ? 'palmMute'
+          : (dir === 'arp' ? 'arp' : (dir === 'up' ? 'strumUp' : 'strumDown')));
       events.push({
         instrument: 'guitar',
-        timeBeats: stepToTimeBeats(stepIdx, genre, beatsPerBar),
+        timeBeats: stepToTimeBeats(stepIdx, genre, beatsPerBar, swingAmount),
         durationBeats: durBeats,
         notes: dir === 'mute' ? [] : (dir === 'up' ? notes.slice().reverse() : notes),
         velocity: vel,
-        articulation: dir === 'mute' ? 'mute' : (dir === 'arp' ? 'arp' : (dir === 'up' ? 'strumUp' : 'strumDown'))
+        articulation: art
       });
     };
 
@@ -362,10 +524,36 @@
       const beatIdx = Math.floor(step / 4);
       const sub = step % 4;
       const rb = resolvedBeats[beatIdx];
-      if (!rb || !rb.chord) continue; // Strict NC / empty Intro-Outro silence
+
+      // Early 8th-note anticipation push (checked before stop-silence/NC)
+      const nextPush = getAnticipatedNextChord(ctx, beatIdx);
+      if (nextPush && sub === 2) {
+        const pushNotes = Chords.buildGuitarVoicing(nextPush);
+        if (pushNotes && pushNotes.length) {
+          addStrum(step, nextPush.stopTime ? 0.35 : 1.35, pushNotes, nextPush.stopTime ? 0.82 : 0.68, 'down');
+        }
+        continue;
+      }
+      if (nextPush && sub === 3) continue;
+
+      if (!rb || !rb.chord || rb.isStopSilence) continue;
 
       const notes = beatVoicings[beatIdx];
       if (!notes || !notes.length) continue;
+
+      // Skip re-attacking beat if already anticipated half a beat earlier
+      if (isBeatAnticipated(ctx, beatIdx)) {
+        if (rb.isStopHit) continue;
+        if (sub === 0) continue;
+      }
+
+      // Synchronized Stop-Time break hit (!)
+      if (rb.isStopHit) {
+        if (sub === 0) {
+          addStrum(step, 0.35, notes, 0.82, 'down');
+        }
+        continue;
+      }
 
       const isBarStart = step === 0;
       const isForcedAttack = sub === 0 && rb.isChordAttack;
@@ -373,6 +561,60 @@
       if (complexity === 1) {
         if (isBarStart || isForcedAttack) {
           addStrum(step, beatsPerBar === 6 ? 2.6 : 1.8, notes, 0.65, 'down');
+        }
+        continue;
+      }
+
+      if (genre === 'metal' && beatsPerBar !== 6) {
+        const rootNote = notes[0];
+        const powerNotes = [rootNote, Math.min(rootNote + 7, 64), Math.min(rootNote + 12, 69)];
+        if (complexity === 2) {
+          if (isBarStart || isForcedAttack || (sub === 0 && beatIdx === 2)) {
+            addStrum(step, 0.9, powerNotes, 0.78, 'down');
+          } else if (sub === 2) {
+            addStrum(step, 0.22, powerNotes.slice(0, 2), 0.64, 'palmMute');
+          }
+        } else if (complexity === 3) {
+          if (isBarStart || isForcedAttack || step === 10) {
+            addStrum(step, 0.55, powerNotes, 0.8, 'down');
+          } else if (sub === 0 || sub === 2) {
+            addStrum(step, 0.22, powerNotes.slice(0, 2), sub === 0 ? 0.68 : 0.58, 'palmMute');
+          }
+        } else {
+          // Lv.4-5 classic Metal gallop chug with open power-chord accents
+          const isOpenAccent = isBarStart || isForcedAttack || step === 12;
+          const isGallop = sub === 0 || sub === 2 || (sub === 3 && (complexity === 5 || beatIdx % 2 === 0));
+          if (isOpenAccent) {
+            addStrum(step, 0.45, powerNotes, 0.84, 'down');
+          } else if (isGallop) {
+            addStrum(step, 0.2, powerNotes.slice(0, 2), sub === 0 ? 0.7 : 0.56, 'palmMute');
+          }
+        }
+        continue;
+      }
+
+      if (genre === 'neosoul' && beatsPerBar !== 6) {
+        const upper = notes.slice(-3);
+        if (complexity === 2) {
+          if (isBarStart || isForcedAttack) {
+            addStrum(step, 1.4, upper, 0.54, 'down');
+          } else if (step === 12) {
+            addStrum(step, 0.65, upper, 0.46, 'up');
+          }
+        } else if (complexity === 3) {
+          if (step === 4 || step === 12) {
+            addStrum(step, 0.55, upper, 0.58, 'down');
+          } else if (step === 14) {
+            addStrum(step, 0.38, upper.slice(-2), 0.46, 'up');
+          }
+        } else {
+          if (isForcedAttack || step === 4 || step === 12) {
+            addStrum(step, 0.48, upper, step === 4 ? 0.6 : 0.54, 'down');
+          } else if (step === 7 || (complexity === 5 && step === 14)) {
+            addStrum(step, 0.32, upper.slice(-2), 0.46, 'up');
+          } else if (step === 10) {
+            addStrum(step, 0.12, [], 0.38, 'mute');
+          }
         }
         continue;
       }
@@ -534,7 +776,7 @@
 
   // --- BASS EVENT GENERATOR ---
   function generateBassBar(ctx) {
-    const { resolvedBeats, beatsPerBar, genre, complexity, nextBarFirstChord } = ctx;
+    const { resolvedBeats, beatsPerBar, genre, complexity, nextBarFirstChord, swingAmount } = ctx;
     const events = [];
     const stepsPerBar = beatsPerBar * 4;
 
@@ -542,7 +784,7 @@
       if (midi == null) return;
       events.push({
         instrument: 'bass',
-        timeBeats: stepToTimeBeats(stepIdx, genre, beatsPerBar),
+        timeBeats: stepToTimeBeats(stepIdx, genre, beatsPerBar, swingAmount),
         durationBeats: durBeats,
         notes: [midi],
         velocity: vel,
@@ -554,12 +796,38 @@
       const beatIdx = Math.floor(step / 4);
       const sub = step % 4;
       const rb = resolvedBeats[beatIdx];
-      if (!rb || !rb.chord) continue; // Strict NC / empty Intro-Outro silence
+
+      // Early 8th-note anticipation push (checked before stop-silence/NC)
+      const nextPush = getAnticipatedNextChord(ctx, beatIdx);
+      if (nextPush && sub === 2) {
+        const pushRoot = getRootBassMidi(nextPush);
+        if (pushRoot != null) {
+          addBass(step, nextPush.stopTime ? 0.35 : 1.35, pushRoot, nextPush.stopTime ? 0.88 : 0.78);
+        }
+        continue;
+      }
+      if (nextPush && sub === 3) continue;
+
+      if (!rb || !rb.chord || rb.isStopSilence) continue;
+
+      // Skip re-attacking beat if already anticipated half a beat earlier
+      if (isBeatAnticipated(ctx, beatIdx)) {
+        if (rb.isStopHit) continue;
+        if (sub === 0) continue;
+      }
 
       const rootMidi = getRootBassMidi(rb.chord);
       const fifthMidi = getFifthBassMidi(rb.chord, rootMidi);
       const thirdMidi = getThirdBassMidi(rb.chord, rootMidi);
       const octMidi = rootMidi + 12;
+
+      // Synchronized Stop-Time break hit (!)
+      if (rb.isStopHit) {
+        if (sub === 0) {
+          addBass(step, 0.35, rootMidi, 0.88);
+        }
+        continue;
+      }
 
       // Determine next chord for approach tones on the last beat
       let nextChord = null;
@@ -579,6 +847,48 @@
       if (complexity === 1) {
         if (isBarStart || isForcedAttack) {
           addBass(step, beatsPerBar === 6 ? 2.6 : 1.8, rootMidi, 0.72);
+        }
+        continue;
+      }
+
+      if (genre === 'metal' && beatsPerBar !== 6) {
+        if (complexity === 2) {
+          if (isBarStart || isForcedAttack || sub === 0) {
+            addBass(step, 0.72, rootMidi, 0.82);
+          }
+        } else if (complexity === 3) {
+          if (sub === 0 || sub === 2) {
+            addBass(step, 0.38, rootMidi, sub === 0 ? 0.84 : 0.72);
+          }
+        } else {
+          // Lv.4-5 galloping metal bass locked to guitar chugs
+          const isGallop = sub === 0 || sub === 2 || (sub === 3 && (complexity === 5 || beatIdx % 2 === 0));
+          if (isGallop) {
+            const pitch = (beatIdx === 3 && sub === 3)
+              ? getApproachBassMidi(rb.chord, nextChord, rootMidi)
+              : ((beatIdx === 2 && sub === 2 && complexity === 5) ? fifthMidi : rootMidi);
+            addBass(step, 0.22, pitch, sub === 0 ? 0.86 : 0.68);
+          }
+        }
+        continue;
+      }
+
+      if (genre === 'neosoul' && beatsPerBar !== 6) {
+        if (complexity === 2) {
+          if (isBarStart || isForcedAttack) addBass(step, 1.45, rootMidi, 0.8);
+          else if (step === 8) addBass(step, 1.1, fifthMidi, 0.7);
+        } else if (complexity === 3) {
+          if (isBarStart || isForcedAttack) addBass(step, 1.4, rootMidi, 0.82);
+          else if (step === 7) addBass(step, 0.28, thirdMidi, 0.64);
+          else if (step === 8) addBass(step, 1.15, fifthMidi, 0.72);
+          else if (step === 14) addBass(step, 0.45, rootMidi, 0.66);
+        } else {
+          if (isBarStart || isForcedAttack) addBass(step, 1.35, rootMidi, 0.84);
+          else if (step === 7) addBass(step, 0.26, thirdMidi, 0.66);
+          else if (step === 8) addBass(step, 0.9, fifthMidi, 0.74);
+          else if (step === 11 && complexity === 5) addBass(step, 0.28, octMidi <= 55 ? octMidi : thirdMidi, 0.64);
+          else if (step === 14) addBass(step, 0.3, getApproachBassMidi(rb.chord, nextChord, rootMidi), 0.66);
+          else if (step === 15 && complexity === 5) addBass(step, 0.22, fifthMidi, 0.56);
         }
         continue;
       }
@@ -741,13 +1051,15 @@
   // --- DRUMS EVENT GENERATOR ---
   function generateDrumsBar(ctx) {
     const {
+      resolvedBeats,
       beatsPerBar,
       genre,
       complexity,
       section,
       barIndexInSection,
       totalBarsInSection,
-      hasChordsInBar
+      hasChordsInBar,
+      swingAmount
     } = ctx;
 
     const events = [];
@@ -759,7 +1071,7 @@
     const addDrum = (stepIdx, drumType, vel) => {
       events.push({
         instrument: 'drums',
-        timeBeats: stepToTimeBeats(stepIdx, genre, beatsPerBar),
+        timeBeats: stepToTimeBeats(stepIdx, genre, beatsPerBar, swingAmount),
         durationBeats: 0.25,
         drumType,
         velocity: vel,
@@ -770,13 +1082,11 @@
     // Special drums-only Outro ending on final bar
     if (section === 'outro' && !hasChordsInBar && isLastBarInSection) {
       if (totalBarsInSection > 1) {
-        // Previous outro bars played groove + fill; final bar lands crisp closing hit
         addDrum(0, 'kick', 0.92);
         addDrum(0, 'crash', 0.86);
         addDrum(0, 'snare', 0.72);
         return events;
       } else if (beatsPerBar === 6) {
-        // Single-bar 6/8 drums-only outro
         addDrum(0, 'kick', 0.85);
         addDrum(0, 'closedHat', 0.65);
         addDrum(8, 'tomHigh', 0.72);
@@ -786,7 +1096,6 @@
         addDrum(20, 'crash', 0.86);
         return events;
       } else {
-        // Single-bar drums-only outro: groove beat 1-2, quick fill beat 3, crash+kick beat 4
         addDrum(0, 'kick', 0.85);
         addDrum(0, 'closedHat', 0.65);
         addDrum(4, 'snare', 0.8);
@@ -802,7 +1111,6 @@
     // Special drums-only Intro bar (clean groove / count-in feel + transition fill)
     if (section === 'intro' && !hasChordsInBar) {
       if (barIndexInSection === 0 && totalBarsInSection >= 2) {
-        // Bar 1 of drums-only intro: crisp hi-hat count + light groove
         for (let b = 0; b < beatsPerBar; b++) {
           addDrum(b * 4, 'closedHat', b === 0 ? 0.8 : (beatsPerBar === 6 && b === 3 ? 0.74 : 0.62));
           if (complexity >= 2 && b === (beatsPerBar === 6 ? 3 : 2)) addDrum(b * 4, 'kick', 0.72);
@@ -812,9 +1120,10 @@
       }
     }
 
-    // Crash on Bar 1 of Main or section entry
+    // Crash on Bar 1 of Main or section entry (skip if beat 0 itself was anticipated)
+    const firstRb = resolvedBeats && resolvedBeats[0];
     if (barIndexInSection === 0 && (section === 'main' || (section === 'intro' && hasChordsInBar))) {
-      if (complexity >= 2) {
+      if (complexity >= 2 && !isBeatAnticipated(ctx, 0) && !(firstRb && firstRb.isStopSilence)) {
         addDrum(0, 'crash', 0.75);
       }
     }
@@ -824,6 +1133,16 @@
       for (let step = 0; step < stepsPerBar; step++) {
         const beatIdx = Math.floor(step / 4);
         const sub = step % 4;
+        const rb = resolvedBeats && resolvedBeats[beatIdx];
+        if (rb && rb.isStopSilence) continue;
+        if (rb && rb.isStopHit) {
+          if (sub === 0) {
+            addDrum(step, 'kick', 0.92);
+            addDrum(step, 'snare', 0.84);
+            addDrum(step, complexity >= 2 ? 'crash' : 'closedHat', 0.8);
+          }
+          continue;
+        }
         const inFillZone = isFillBar && beatIdx >= 4;
 
         if (inFillZone) {
@@ -842,7 +1161,6 @@
           addDrum(step, rideType, hatVel);
         }
 
-        // Kick on beat 1 (step 0), pickup on beat 6 (step 20) at Lv.2+, syncopated step 10 at Lv.4+
         if (step === 0) {
           addDrum(step, 'kick', 0.9);
         } else if (complexity >= 2 && step === 20) {
@@ -851,7 +1169,6 @@
           addDrum(step, 'kick', 0.66);
         }
 
-        // Fat Slow Blues backbeat snare on beat 4 (index 3, step 12)
         if (step === 12) {
           addDrum(step, complexity === 1 ? 'rim' : 'snare', complexity === 1 ? 0.68 : 0.88);
         } else if (complexity >= 4 && step === 22) {
@@ -864,7 +1181,96 @@
     for (let step = 0; step < stepsPerBar; step++) {
       const beatIdx = Math.floor(step / 4);
       const sub = step % 4;
+      const rb = resolvedBeats && resolvedBeats[beatIdx];
+
+      // Early 8th-note anticipation push hit on drums (checked before stop-silence)
+      const nextPush = getAnticipatedNextChord(ctx, beatIdx);
+      if (nextPush && sub === 2) {
+        addDrum(step, 'kick', 0.86);
+        if (nextPush.stopTime) {
+          addDrum(step, 'snare', 0.84);
+          if (complexity >= 2) addDrum(step, 'crash', 0.78);
+        } else if (complexity >= 3) {
+          addDrum(step, 'crash', 0.66);
+        }
+        continue;
+      }
+      if (nextPush && sub === 3) continue;
+
+      if (rb && rb.isStopSilence) continue;
+
+      if (rb && rb.isStopHit) {
+        if (isBeatAnticipated(ctx, beatIdx)) continue;
+        if (sub === 0) {
+          addDrum(step, 'kick', 0.92);
+          addDrum(step, 'snare', 0.84);
+          addDrum(step, complexity >= 2 ? 'crash' : 'closedHat', 0.8);
+        }
+        continue;
+      }
+
+      if (isBeatAnticipated(ctx, beatIdx) && sub === 0) {
+        continue;
+      }
+
       const inFillZone = isFillBar && beatIdx === beatsPerBar - 1;
+
+      if (inFillZone) {
+        if (genre === 'metal') {
+          if (sub === 0) { addDrum(step, 'snare', 0.88); addDrum(step, 'kick', 0.84); }
+          if (sub === 1 && complexity >= 4) addDrum(step, 'tomHigh', 0.78);
+          if (sub === 2) { addDrum(step, 'tomMid', 0.82); addDrum(step, 'kick', 0.8); }
+          if (sub === 3) addDrum(step, 'tomLow', 0.86);
+          continue;
+        }
+        if (genre === 'neosoul') {
+          if (sub === 0) addDrum(step, 'ghostSnare', 0.56);
+          if (sub === 2) addDrum(step, 'rim', 0.68);
+          if (sub === 3 && complexity >= 4) addDrum(step, 'tomMid', 0.62);
+          continue;
+        }
+      }
+
+      if (genre === 'metal') {
+        const metalKicks = complexity === 1 ? [0, 8]
+          : (complexity === 2 ? [0, 6, 8, 10]
+            : (complexity === 3 ? [0, 2, 8, 10]
+              : (complexity === 4 ? [0, 6, 8, 10, 11, 14] : [0, 2, 3, 6, 8, 10, 11, 14, 15])));
+        if (metalKicks.includes(step)) {
+          addDrum(step, 'kick', step === 0 || step === 8 ? 0.94 : 0.8);
+        }
+        if (step === 4 || step === 12) {
+          addDrum(step, 'snare', 0.92);
+        }
+        if (sub === 0 || sub === 2) {
+          const cymbal = complexity >= 4
+            ? 'openHat'
+            : (complexity >= 3 ? (step % 4 === 0 ? 'rideBell' : 'ride') : 'closedHat');
+          addDrum(step, cymbal, sub === 0 ? 0.72 : 0.58);
+        }
+        continue;
+      }
+
+      if (genre === 'neosoul') {
+        const neoKicks = complexity === 1 ? [0, 10]
+          : (complexity <= 3 ? [0, 7, 10] : [0, 7, 10, 15]);
+        if (neoKicks.includes(step)) {
+          addDrum(step, 'kick', step === 0 ? 0.86 : 0.68);
+        }
+        if (step === 4 || step === 12) {
+          addDrum(step, complexity <= 2 ? 'rim' : 'snare', complexity <= 2 ? 0.72 : 0.78);
+        } else if (complexity >= 3 && (step === 9 || step === 15)) {
+          addDrum(step, 'ghostSnare', 0.34);
+        }
+        if (complexity === 1) {
+          if (sub === 0) addDrum(step, 'closedHat', 0.52);
+        } else if (complexity >= 4 && step === 14) {
+          addDrum(step, 'openHat', 0.48);
+        } else if (sub === 0 || sub === 2) {
+          addDrum(step, 'closedHat', sub === 0 ? 0.56 : 0.38);
+        }
+        continue;
+      }
 
       if (inFillZone) {
         // Musical drum fill on last beat of section/phrase
@@ -1019,13 +1425,16 @@
       beatsPerBar,
       songKey,
       genre,
+      keysVoice: context.keysVoice || 'piano',
+      swingAmount: context.swingAmount !== undefined ? context.swingAmount : 'auto',
       complexity,
       section: context.section || 'main',
       barIndexInSection: context.barIndexInSection || 0,
       totalBarsInSection: context.totalBarsInSection || 1,
       hasChordsInBar,
       prevPianoVoicing: context.prevPianoVoicing || [],
-      nextBarFirstChord: context.nextBarFirstChord || null
+      nextBarFirstChord: context.nextBarFirstChord || null,
+      prevBarAnticipatedBeat0: Boolean(context.prevBarAnticipatedBeat0)
     };
 
     const pianoRes = generatePianoBar(ctx);
@@ -1050,6 +1459,8 @@
     const beatsPerBar = state.beatsPerBar || 4;
     const songKey = state.songKey || { root: 'C', mode: 'major' };
     const genre = state.genre || 'rock';
+    const keysVoice = state.keysVoice || 'piano';
+    const swingAmount = state.swingAmount !== undefined ? state.swingAmount : 'auto';
     const complexity = Math.min(5, Math.max(1, state.complexity || 3));
 
     const sectionsOut = {
@@ -1068,9 +1479,9 @@
 
     for (const secName of ['intro', 'main', 'outro']) {
       const bars = (state.sections && state.sections[secName]) || [];
+      let prevBarAnticipatedBeat0 = false;
       // Reset carryChord at section boundary unless first beat of bar 1 is 'hold'
       if (secName === 'intro' || secName === 'outro') {
-        // Intro/Outro bar 1 shouldn't accidentally inherit a chord from previous section unless explicitly set
         const firstTok = bars[0] && bars[0].beats && bars[0].beats[0];
         if (!firstTok || firstTok === 'NC' || firstTok === 'hold') {
           carryChord = null;
@@ -1089,23 +1500,29 @@
           beatsPerBar,
           songKey,
           genre,
+          keysVoice,
+          swingAmount,
           complexity,
           section: secName,
           barIndexInSection: i,
           totalBarsInSection: bars.length,
           carryChord,
           prevPianoVoicing,
-          nextBarFirstChord
+          nextBarFirstChord,
+          prevBarAnticipatedBeat0
         });
 
         carryChord = barOut.exitChord;
         prevPianoVoicing = barOut.exitPianoVoicing;
+        prevBarAnticipatedBeat0 = Boolean(nextBarFirstChord && nextBarFirstChord.anticipate);
         sectionsOut[secName].push(barOut);
       }
     }
 
     return {
       genre,
+      keysVoice,
+      swingAmount,
       complexity,
       beatsPerBar,
       activeSectionNames,
@@ -1115,7 +1532,9 @@
 
   const PatternsAPI = {
     GENRES,
+    KEY_VOICES,
     COMPLEXITY_LEVELS,
+    resolveSwingOffset,
     stepToTimeBeats,
     resolveBarBeats,
     generateBarEvents,

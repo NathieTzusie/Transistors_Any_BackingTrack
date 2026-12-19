@@ -33,7 +33,11 @@
 
     const name = String(raw.name || '').trim() || '未命名伴奏进行';
     const bpm = Math.max(40, Math.min(240, Math.round(Number(raw.bpm) || 100)));
-    const genre = ['rock', 'blues', 'funk', 'jazz', 'ballad'].includes(raw.genre) ? raw.genre : 'rock';
+    const genre = ['rock', 'blues', 'funk', 'jazz', 'ballad', 'metal', 'neosoul'].includes(raw.genre) ? raw.genre : 'rock';
+    const keysVoice = ['piano', 'ep', 'organ'].includes(raw.keysVoice) ? raw.keysVoice : 'piano';
+    const swingAmount = (raw.swingAmount === 'auto' || raw.swingAmount === undefined || raw.swingAmount === null || raw.swingAmount === '')
+      ? 'auto'
+      : Math.max(0, Math.min(100, Math.round(Number(raw.swingAmount) || 0)));
     const complexity = Math.max(1, Math.min(5, Math.round(Number(raw.complexity) || 3)));
     const songKey = {
       root: (raw.songKey && raw.songKey.root) || 'C',
@@ -48,6 +52,8 @@
       bpm,
       beatsPerBar,
       genre,
+      keysVoice,
+      swingAmount,
       complexity,
       songKey,
       introEnabled: Boolean(raw.introEnabled),
@@ -245,7 +251,7 @@
       n: String(state.customTitle || '').slice(0, 60),
       b: Math.max(40, Math.min(240, Math.round(Number(state.bpm) || 108))),
       t: (rawBpb === 3 || rawBpb === 6) ? rawBpb : 4,
-      g: ['rock', 'blues', 'funk', 'jazz', 'ballad'].includes(state.genre) ? state.genre : 'rock',
+      g: ['rock', 'blues', 'funk', 'jazz', 'ballad', 'metal', 'neosoul'].includes(state.genre) ? state.genre : 'rock',
       c: Math.max(1, Math.min(5, Math.round(Number(state.complexity) || 3))),
       kr: (state.songKey && state.songKey.root) || 'C',
       km: (state.songKey && state.songKey.mode === 'minor') ? 'm' : 'M',
@@ -255,6 +261,12 @@
       ob: [1, 2, 4].includes(Number(state.outroBars)) ? Number(state.outroBars) : 2,
       d: Chords.serializeTrackToDSL(state)
     };
+    if (state.keysVoice && state.keysVoice !== 'piano') {
+      payload.kv = ['ep', 'organ'].includes(state.keysVoice) ? state.keysVoice : 'piano';
+    }
+    if (state.swingAmount !== undefined && state.swingAmount !== null && state.swingAmount !== 'auto' && state.swingAmount !== '') {
+      payload.sw = Math.max(0, Math.min(100, Math.round(Number(state.swingAmount) || 0)));
+    }
     return '#share=' + utf8ToBase64Url(JSON.stringify(payload));
   }
 
@@ -296,6 +308,10 @@
 
       const introBars = [1, 2, 4].includes(Number(obj.ib)) ? Number(obj.ib) : 2;
       const outroBars = [1, 2, 4].includes(Number(obj.ob)) ? Number(obj.ob) : 2;
+      const keysVoice = ['piano', 'ep', 'organ'].includes(obj.kv) ? obj.kv : 'piano';
+      const swingAmount = (obj.sw === undefined || obj.sw === null || obj.sw === 'auto' || obj.sw === '')
+        ? 'auto'
+        : Math.max(0, Math.min(100, Math.round(Number(obj.sw) || 0)));
 
       return {
         ok: true,
@@ -303,7 +319,9 @@
           name: typeof obj.n === 'string' ? obj.n.trim().slice(0, 60) : '',
           bpm: Math.max(40, Math.min(240, Math.round(Number(obj.b) || 108))),
           beatsPerBar,
-          genre: ['rock', 'blues', 'funk', 'jazz', 'ballad'].includes(obj.g) ? obj.g : 'rock',
+          genre: ['rock', 'blues', 'funk', 'jazz', 'ballad', 'metal', 'neosoul'].includes(obj.g) ? obj.g : 'rock',
+          keysVoice,
+          swingAmount,
           complexity: Math.max(1, Math.min(5, Math.round(Number(obj.c) || 3))),
           songKey,
           introEnabled: Boolean(obj.ie),
