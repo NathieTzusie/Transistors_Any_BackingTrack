@@ -1,0 +1,56 @@
+{
+  "name": "TONE3000 Open-Source NAM A2 & Cab IR Pack",
+  "license": "MIT",
+  "source": "https://github.com/tone-3000/neural-amp-modeler-wasm",
+  "amps": [
+    {
+      "id": "deluxe",
+      "name": "Fender Deluxe Reverb (Clean)",
+      "category": "Clean",
+      "url": "models/amps/deluxe-a2.nam",
+      "defaultCabId": "celestion",
+      "defaultDriveDb": 0
+    },
+    {
+      "id": "dumble",
+      "name": "Dumble Overdrive Special (Blues)",
+      "category": "Blues OD",
+      "url": "models/amps/dumble.nam",
+      "defaultCabId": "eminence",
+      "defaultDriveDb": 2
+    },
+    {
+      "id": "jcm800",
+      "name": "Marshall JCM800 (Rock Crunch)",
+      "category": "Crunch",
+      "url": "models/amps/jcm.nam",
+      "defaultCabId": "celestion",
+      "defaultDriveDb": 3
+    },
+    {
+      "id": "evh5153",
+      "name": "Boosted EVH 5153 (High-Gain Lead)",
+      "category": "High-Gain",
+      "url": "models/amps/5153.nam",
+      "defaultCabId": "mesa",
+      "defaultDriveDb": 2
+    }
+  ],
+  "irs": [
+    {
+      "id": "celestion",
+      "name": "Celestion G12 Vintage",
+      "url": "models/irs/celestion.wav"
+    },
+    {
+      "id": "eminence",
+      "name": "Eminence Governor",
+      "url": "models/irs/eminence.wav"
+    },
+    {
+      "id": "mesa",
+      "name": "Mesa 4x12 Oversized",
+      "url": "models/irs/mesa.wav"
+    }
+  ]
+}

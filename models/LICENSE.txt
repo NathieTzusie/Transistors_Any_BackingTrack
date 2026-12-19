@@ -1,0 +1,21 @@
+Open-Source NAM A2 Models & Cabinet Impulse Responses
+=====================================================
+
+Source repository:
+  https://github.com/tone-3000/neural-amp-modeler-wasm
+  (library/models/ and library/irs/)
+
+Licensed under the MIT License (same as neural-amp-modeler-wasm).
+Built for use with Steven Atkinson's NeuralAmpModelerCore (MIT License)
+and TONE3000's nam-a2-engine / neural-amp-modeler-wasm runtime.
+
+Bundled Amps (NAM A2 SlimmableContainer):
+  - models/amps/deluxe-a2.nam : Fender Deluxe Reverb (Clean)
+  - models/amps/dumble.nam    : Dumble Overdrive Special (Blues OD)
+  - models/amps/jcm.nam       : Marshall JCM800 (Rock Crunch)
+  - models/amps/5153.nam      : Boosted EVH 5153 (High-Gain Lead)
+
+Bundled Cabinet IRs (48 kHz WAV):
+  - models/irs/celestion.wav  : Celestion G12 Vintage
+  - models/irs/eminence.wav   : Eminence Governor
+  - models/irs/mesa.wav       : Mesa 4x12 Oversized

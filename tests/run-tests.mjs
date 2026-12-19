@@ -670,6 +670,160 @@ test('SpeedTrainer state machine increments BPM on loop boundaries, pauses, rese
   assert.equal(trainer.getState().subdivision, 3);
 });
 
+test('TONE3000 nam-wasm assets, bundled .nam/.wav presets, and GuitarRig DSP helpers are valid', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const GuitarRig = require('../js/guitar-rig.js');
+
+  // Vendored WASM runtime files
+  const workletPath = path.resolve('vendor/nam-wasm/nam-worklet.js');
+  const wasmPath = path.resolve('vendor/nam-wasm/nam-engine.wasm');
+  assert.ok(fs.existsSync(workletPath) && fs.statSync(workletPath).size > 15000);
+  assert.ok(fs.existsSync(wasmPath) && fs.statSync(wasmPath).size > 300000);
+
+  // All 4 bundled NAM A2 amp captures validate cleanly
+  const manifest = JSON.parse(fs.readFileSync(path.resolve('models/manifest.json'), 'utf8'));
+  assert.equal(manifest.amps.length, 4);
+  for (const amp of manifest.amps) {
+    const raw = fs.readFileSync(path.resolve(amp.url), 'utf8');
+    const res = GuitarRig.validateNamJson(raw);
+    assert.equal(res.valid, true, `Expected ${amp.url} to validate: ${res.error}`);
+    assert.equal(res.architecture, 'SlimmableContainer');
+  }
+
+  // Reject malformed or non-NAM JSON
+  assert.equal(GuitarRig.validateNamJson('{bad json').valid, false);
+  assert.equal(GuitarRig.validateNamJson('{"foo":"bar"}').valid, false);
+
+  // All 3 bundled WAV Cab IRs have valid RIFF/WAVE headers
+  assert.equal(manifest.irs.length, 3);
+  for (const ir of manifest.irs) {
+    const buf = fs.readFileSync(path.resolve(ir.url));
+    assert.ok(buf.length > 20000, `${ir.url} unexpectedly small`);
+    assert.equal(buf.toString('ascii', 0, 4), 'RIFF');
+    assert.equal(buf.toString('ascii', 8, 12), 'WAVE');
+  }
+
+  // DSP helpers
+  assert.ok(Math.abs(GuitarRig.dbToLinear(0) - 1) < 1e-9);
+  assert.ok(Math.abs(GuitarRig.dbToLinear(6) - Math.pow(10, 0.3)) < 1e-9);
+  assert.equal(GuitarRig.computeGateGain(-80, -75), 1); // bypassed below -74
+  assert.equal(GuitarRig.computeGateGain(-70, -50), 0);
+  assert.equal(GuitarRig.computeGateGain(-40, -50), 1);
+
+  const unitImpulse = new Float32Array(128);
+  unitImpulse[0] = 1.0;
+  assert.ok(Math.abs(GuitarRig.irInBandGainDb({ channelData: unitImpulse, sampleRate: 48000 })) < 1e-6);
+
+  const demoDi = GuitarRig.synthesizeDemoDiSamples(48000, { songKey: { root: 'A', mode: 'minor' }, bpm: 108 });
+  assert.ok(demoDi.length > 48000 * 3);
+  let maxAbs = 0;
+  for (let i = 0; i < demoDi.length; i++) {
+    assert.ok(Number.isFinite(demoDi[i]));
+    maxAbs = Math.max(maxAbs, Math.abs(demoDi[i]));
+  }
+  assert.ok(maxAbs > 0.3 && maxAbs <= 1.0, `Expected normalized DI peak, got ${maxAbs}`);
+
+  // Fallback Cab IR generator & offline/failed-fetch initialization resilience
+  assert.equal(typeof GuitarRig.createFallbackCabIrBuffer, 'function');
+  const makeParam = () => ({ value: 0, setTargetAtTime(v) { this.value = v; } });
+  const makeNode = () => ({
+    gain: makeParam(),
+    frequency: makeParam(),
+    Q: makeParam(),
+    delayTime: makeParam(),
+    connect() {},
+    disconnect() {},
+    getFloatTimeDomainData(buf) { buf.fill(0); }
+  });
+  const mockCtx = {
+    sampleRate: 48000,
+    currentTime: 0,
+    destination: {},
+    createGain: makeNode,
+    createAnalyser: makeNode,
+    createWaveShaper: makeNode,
+    createConvolver: makeNode,
+    createBiquadFilter: makeNode,
+    createDelay: makeNode,
+    createBuffer(channels, length, sampleRate) {
+      const chs = Array.from({ length: channels }, () => new Float32Array(length));
+      return {
+        numberOfChannels: channels,
+        length,
+        sampleRate,
+        getChannelData(idx) { return chs[idx]; }
+      };
+    },
+    decodeAudioData: async () => { throw new Error('offline decode error'); }
+  };
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error('HTTP 403 simulated offline'); };
+  try {
+    const offlineRig = GuitarRig.createRig(() => mockCtx);
+    const preloadRes = await offlineRig.preloadAssets();
+    assert.equal(preloadRes.wasmLoaded, false);
+    assert.equal(preloadRes.ampsLoaded, 0);
+    assert.equal(preloadRes.irsLoaded, 0);
+
+    const status = await offlineRig.ensureInitialized();
+    assert.equal(status.initialized, true);
+    assert.equal(status.engineStatus, 'fallback-waveshaper');
+    const fallbackCab = offlineRig.getActiveCabBuffer();
+    assert.ok(fallbackCab && fallbackCab.length > 256);
+    let cabPeak = 0;
+    const ch0 = fallbackCab.getChannelData(0);
+    for (let i = 0; i < ch0.length; i++) cabPeak = Math.max(cabPeak, Math.abs(ch0[i]));
+    assert.ok(cabPeak > 0.5 && cabPeak <= 1.0, `Expected normalized fallback Cab IR peak, got ${cabPeak}`);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('Recorder chunk concatenation, stereo backing+guitar mixing, and 16-bit WAV encoding work accurately', () => {
+  const AudioEngine = require('../js/audio-engine.js');
+  const Recorder = require('../js/recorder.js');
+
+  const merged = Recorder.concatFloat32Chunks([
+    new Float32Array([0.1, 0.2]),
+    new Float32Array([0.3, 0.4, 0.5])
+  ]);
+  assert.equal(merged.length, 5);
+  assert.ok(Math.abs(merged[3] - 0.4) < 1e-6);
+
+  const clipped = Recorder.concatFloat32Chunks([
+    new Float32Array([1, 2, 3]),
+    new Float32Array([4, 5])
+  ], 4);
+  assert.deepEqual(Array.from(clipped), [1, 2, 3, 4]);
+
+  // Soft-limiting prevents clipping beyond [-1, 1]
+  const [mixL, mixR] = Recorder.mixBackingAndGuitarChannels(
+    new Float32Array([0.9, -0.9]),
+    new Float32Array([0.2, -0.2]),
+    new Float32Array([0.9, -0.9]),
+    new Float32Array([0.1, -0.1]),
+    { backing: 1, guitar: 1 }
+  );
+  assert.ok(mixL[0] > 0.9 && mixL[0] < 1.0);
+  assert.ok(mixL[1] < -0.9 && mixL[1] > -1.0);
+  assert.ok(Math.abs(mixR[0] - 0.3) < 1e-6);
+
+  // Encode stereo 16-bit PCM WAV and verify header bytes & payload size
+  const wavOut = AudioEngine.floatChannelsToWavBlob([mixL, mixR], 48000);
+  const bytes = wavOut instanceof Uint8Array ? wavOut : null;
+  if (bytes) {
+    assert.equal(bytes.length, 44 + 2 * 2 * 2);
+    assert.equal(Buffer.from(bytes.subarray(0, 4)).toString('ascii'), 'RIFF');
+    assert.equal(Buffer.from(bytes.subarray(8, 12)).toString('ascii'), 'WAVE');
+  } else {
+    assert.equal(wavOut.size, 44 + 2 * 2 * 2);
+    assert.equal(wavOut.type, 'audio/wav');
+  }
+});
+
+
 
 
 

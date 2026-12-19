@@ -1936,6 +1936,123 @@ button {
   gap: 8px;
 }
 
+/* Phase 3: Solo-only TONE3000 NAM Rig & DI Re-amp Strip */
+.solo-rig-panel {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  position: relative;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.solo-rig-panel.drag-over {
+  border-color: var(--amber);
+  background: rgba(229, 154, 59, 0.08);
+}
+
+.rig-header-row,
+.rig-dsp-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.rig-dsp-row {
+  justify-content: flex-start;
+  padding-top: 9px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.rig-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.rig-meter-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rig-meter-bar {
+  width: 58px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+
+.rig-meter-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--teal);
+  transition: width 0.06s linear;
+}
+
+.rig-meter-fill.hot {
+  background: var(--amber);
+}
+
+.rig-meter-fill.clip {
+  background: var(--coral);
+}
+
+.activity-led.clip-lit {
+  background: var(--coral);
+}
+
+.btn-record {
+  border-color: rgba(224, 82, 70, 0.55);
+  color: #F6A49D;
+}
+
+.btn-record:hover:not(:disabled) {
+  background: var(--coral-dim);
+  border-color: var(--coral);
+}
+
+.btn-record.is-recording {
+  background: var(--coral);
+  border-color: #EE6F64;
+  color: #FFFFFF;
+}
+
+.rig-tone-cluster {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 5px 10px;
+}
+
+.rig-knob {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.rig-slider-xs {
+  width: 58px;
+  accent-color: var(--amber);
+  cursor: pointer;
+}
+
 @media (max-width: 1020px) {
   .workbench-grid {
     grid-template-columns: 1fr;

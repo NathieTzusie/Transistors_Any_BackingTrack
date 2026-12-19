@@ -1,7 +1,7 @@
 (function (root) {
   'use strict';
 
-  const { Chords, Patterns, AudioEngine, Fretboard, Storage, SpeedTrainer, WorkspaceModes } = root.BackingTrack;
+  const { Chords, Patterns, AudioEngine, Fretboard, Storage, SpeedTrainer, GuitarRig, Recorder, WorkspaceModes } = root.BackingTrack;
 
   const MAX_MAIN_BARS = 16;
 
@@ -49,6 +49,9 @@
   const speedTrainer = SpeedTrainer
     ? SpeedTrainer.createTrainer({ startBpm: 90, targetBpm: 130, stepBpm: 4, loopsPerStep: 2, subdivision: 1 })
     : null;
+  const rig = GuitarRig ? GuitarRig.createRig(() => engine.getContext()) : null;
+  const recorder = (Recorder && rig) ? Recorder.createRecorder(engine, rig) : null;
+  let rigMeterTimerId = null;
 
   // DOM Cache
   const el = {};
@@ -58,6 +61,12 @@
       'solo-section-status', 'solo-quick-mixer', 'solo-chord-strip',
       'solo-ab-start', 'solo-ab-end', 'btn-solo-ab-clear',
       'fret-position-select', 'caged-shape-group',
+      'solo-rig-panel', 'rig-engine-badge', 'btn-rig-input', 'rig-device-select', 'rig-channel-select',
+      'rig-meter-fill', 'rig-clip-led', 'rig-monitor-mode',
+      'btn-rig-demo-di', 'btn-rig-record', 'btn-rig-reamp', 'rig-take-badge', 'btn-rig-export',
+      'rig-amp-select', 'btn-rig-load-nam', 'rig-nam-file',
+      'rig-cab-select', 'btn-rig-load-ir', 'rig-ir-file',
+      'rig-drive', 'rig-gate', 'rig-eq-bass', 'rig-eq-mid', 'rig-eq-treble', 'rig-delay', 'rig-reverb', 'rig-level',
       'speed-live-pos-badge', 'speed-chord-strip', 'speed-live-bpm-val', 'speed-prog-summary', 'btn-speed-metronome',
       'speed-ab-start', 'speed-ab-end', 'btn-speed-ab-clear',
       'speed-trainer-status-badge', 'speed-next-step-hint', 'speed-progress-fill',
@@ -2186,9 +2195,340 @@
     });
   }
 
+  function bindGuitarRigControls() {
+    if (!rig || !recorder) return;
+
+    const renderRigLists = () => {
+      const cur = rig.getParams();
+      if (el['rig-amp-select']) {
+        el['rig-amp-select'].innerHTML = rig.getAmpList()
+          .map((a) => `<option value="${escapeAttr(a.id)}">${escapeHtml(a.name)}</option>`)
+          .join('');
+        el['rig-amp-select'].value = cur.ampId;
+      }
+      if (el['rig-cab-select']) {
+        el['rig-cab-select'].innerHTML = rig.getCabList()
+          .map((c) => `<option value="${escapeAttr(c.id)}">${escapeHtml(c.name)}</option>`)
+          .join('');
+        el['rig-cab-select'].value = cur.cabId;
+      }
+    };
+
+    const syncRigStatusUI = (st) => {
+      const status = st || rig.getStatus();
+      if (el['rig-engine-badge']) {
+        el['rig-engine-badge'].classList.remove('is-ready', 'is-fallback');
+        el['rig-engine-badge'].textContent = status.engineStatusLabel || 'NAM 待命';
+        if (status.engineStatus === 'nam-wasm-ready') {
+          el['rig-engine-badge'].classList.add('is-ready');
+        } else if (status.engineStatus === 'fallback-waveshaper') {
+          el['rig-engine-badge'].classList.add('is-fallback');
+        }
+      }
+      if (el['btn-rig-input']) {
+        el['btn-rig-input'].textContent = status.inputConnected ? '断开声卡' : '连接声卡输入';
+        el['btn-rig-input'].classList.toggle('btn-toggle', true);
+        el['btn-rig-input'].classList.toggle('active', status.inputConnected);
+      }
+    };
+
+    const syncTakeUI = () => {
+      const info = recorder.getInfo();
+      if (el['btn-rig-record']) {
+        el['btn-rig-record'].classList.toggle('is-recording', info.status === 'recording');
+        el['btn-rig-record'].textContent = info.status === 'recording' ? '■ 停止跟录' : '● 跟录 Take';
+      }
+      if (el['btn-rig-reamp']) {
+        el['btn-rig-reamp'].disabled = !info.hasTake || info.status === 'recording';
+        el['btn-rig-reamp'].textContent = info.status === 'reamping' ? '■ 停止 Re-amp' : '▶ 回放 Re-amp';
+        el['btn-rig-reamp'].classList.toggle('is-playing', info.status === 'reamping');
+      }
+      if (el['btn-rig-export']) {
+        el['btn-rig-export'].disabled = !info.hasTake || info.status === 'recording';
+      }
+      if (el['rig-take-badge']) {
+        if (info.status === 'recording') {
+          el['rig-take-badge'].textContent = '正在同步跟录…';
+        } else if (info.status === 'reamping') {
+          el['rig-take-badge'].textContent = `Re-amp 中 (${info.durationSec.toFixed(1)}s)`;
+        } else if (info.hasTake) {
+          el['rig-take-badge'].textContent = `${info.label} · ${info.durationSec.toFixed(1)}s`;
+        } else {
+          el['rig-take-badge'].textContent = '暂无录音';
+        }
+      }
+    };
+
+    const startMeterLoop = () => {
+      if (rigMeterTimerId) return;
+      rigMeterTimerId = setInterval(() => {
+        if (!el['rig-meter-fill']) return;
+        const m = rig.getInputMeter();
+        const pct = Math.max(0, Math.min(100, Math.round(((m.rmsDb + 60) / 60) * 100)));
+        el['rig-meter-fill'].style.width = `${pct}%`;
+        el['rig-meter-fill'].classList.toggle('hot', m.rmsDb > -12 && !m.clipping);
+        el['rig-meter-fill'].classList.toggle('clip', m.clipping);
+        if (el['rig-clip-led']) {
+          el['rig-clip-led'].classList.toggle('clip-lit', m.clipping);
+        }
+      }, 65);
+    };
+
+    const refreshInputDevices = async () => {
+      if (!el['rig-device-select']) return;
+      const devices = await rig.enumerateInputDevices();
+      if (!devices.length) return;
+      const prev = el['rig-device-select'].value;
+      el['rig-device-select'].innerHTML = [
+        '<option value="">默认声卡输入</option>',
+        ...devices.map((d, idx) => `<option value="${escapeAttr(d.deviceId)}">${escapeHtml(d.label || `声卡输入 #${idx + 1}`)}</option>`)
+      ].join('');
+      if (prev && devices.some((d) => d.deviceId === prev)) {
+        el['rig-device-select'].value = prev;
+      }
+    };
+
+    const handleCustomFile = async (file) => {
+      if (!file) return;
+      const lower = String(file.name || '').toLowerCase();
+      if (lower.endsWith('.nam') || lower.endsWith('.json')) {
+        const text = await file.text();
+        const res = await rig.loadCustomNam(file.name, text);
+        if (res.ok) {
+          renderRigLists();
+          showToast(`已加载自定义 NAM 模型：${res.entry.name}`);
+        } else {
+          showToast(res.error || 'NAM 模型加载失败');
+        }
+      } else if (lower.endsWith('.wav')) {
+        const ab = await file.arrayBuffer();
+        const res = await rig.loadCustomIr(file.name, ab);
+        if (res.ok) {
+          renderRigLists();
+          showToast(`已加载自定义箱体 IR：${res.entry.name}`);
+        } else {
+          showToast(res.error || 'IR 文件加载失败');
+        }
+      } else {
+        showToast('请上传或拖入 .nam 模型文件或 .wav 箱体 IR 文件');
+      }
+    };
+
+    rig.setStatusCallback((st) => syncRigStatusUI(st));
+    renderRigLists();
+    syncRigStatusUI();
+    syncTakeUI();
+    refreshInputDevices();
+
+    if (el['btn-rig-input']) {
+      el['btn-rig-input'].addEventListener('click', async () => {
+        if (rig.isInputConnected()) {
+          rig.disconnectLiveInput();
+          showToast('已断开声卡输入');
+          return;
+        }
+        try {
+          const info = await rig.connectLiveInput({
+            deviceId: el['rig-device-select'] ? el['rig-device-select'].value : '',
+            channel: el['rig-channel-select'] ? Number(el['rig-channel-select'].value) : 0
+          });
+          await refreshInputDevices();
+          startMeterLoop();
+          showToast(`已连接：${info.label}（Ch ${info.channel + 1}）`);
+        } catch (err) {
+          showToast('声卡连接失败：' + ((err && err.message) || '未授权或无输入设备'));
+        }
+      });
+    }
+
+    if (el['rig-channel-select']) {
+      el['rig-channel-select'].addEventListener('change', (e) => {
+        rig.selectInputChannel(Number(e.target.value) || 0);
+      });
+    }
+
+    if (el['rig-monitor-mode']) {
+      el['rig-monitor-mode'].addEventListener('change', (e) => {
+        const mode = e.target.value === 'diOnly' ? 'diOnly' : 'wet';
+        rig.setParams({ monitorMode: mode });
+        showToast(mode === 'diOnly' ? '已切至硬件直通监听（仅录干声 DI）' : '已切至软件实时监听（Wet）');
+      });
+    }
+
+    if (el['rig-amp-select']) {
+      el['rig-amp-select'].addEventListener('change', async (e) => {
+        try {
+          await rig.ensureInitialized();
+          const chosen = await rig.selectAmpModel(e.target.value);
+          if (chosen && chosen.defaultCabId && !chosen.isCustom && el['rig-cab-select']) {
+            await rig.selectCabIr(chosen.defaultCabId);
+            el['rig-cab-select'].value = chosen.defaultCabId;
+          }
+          startMeterLoop();
+          showToast(`箱头已切换：${chosen ? chosen.name : e.target.value}`);
+        } catch (err) {
+          showToast('箱头加载失败：' + ((err && err.message) || '未知错误'));
+        }
+      });
+    }
+
+    if (el['rig-cab-select']) {
+      el['rig-cab-select'].addEventListener('change', async (e) => {
+        try {
+          await rig.ensureInitialized();
+          const chosen = await rig.selectCabIr(e.target.value);
+          showToast(`箱体 IR 已切换：${chosen ? chosen.name : e.target.value}`);
+        } catch (err) {
+          showToast('IR 加载失败：' + ((err && err.message) || '未知错误'));
+        }
+      });
+    }
+
+    // Custom .nam & .wav loaders
+    if (el['btn-rig-load-nam'] && el['rig-nam-file']) {
+      el['btn-rig-load-nam'].addEventListener('click', () => el['rig-nam-file'].click());
+      el['rig-nam-file'].addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        await handleCustomFile(file);
+        el['rig-nam-file'].value = '';
+      });
+    }
+    if (el['btn-rig-load-ir'] && el['rig-ir-file']) {
+      el['btn-rig-load-ir'].addEventListener('click', () => el['rig-ir-file'].click());
+      el['rig-ir-file'].addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        await handleCustomFile(file);
+        el['rig-ir-file'].value = '';
+      });
+    }
+
+    // Drag-and-drop .nam / .wav onto #solo-rig-panel
+    if (el['solo-rig-panel']) {
+      el['solo-rig-panel'].addEventListener('dragover', (e) => {
+        if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+          e.preventDefault();
+          el['solo-rig-panel'].classList.add('drag-over');
+        }
+      });
+      el['solo-rig-panel'].addEventListener('dragleave', () => {
+        el['solo-rig-panel'].classList.remove('drag-over');
+      });
+      el['solo-rig-panel'].addEventListener('drop', async (e) => {
+        if (!e.dataTransfer || !e.dataTransfer.files || !e.dataTransfer.files.length) return;
+        e.preventDefault();
+        el['solo-rig-panel'].classList.remove('drag-over');
+        for (const f of Array.from(e.dataTransfer.files)) {
+          await handleCustomFile(f);
+        }
+      });
+    }
+
+    // Tone & FX Sliders
+    const bindRigSlider = (id, key, scale) => {
+      if (!el[id]) return;
+      el[id].addEventListener('input', (e) => {
+        const val = Number(e.target.value) * (scale || 1);
+        rig.setParams({ [key]: val });
+      });
+    };
+    bindRigSlider('rig-drive', 'driveDb', 1);
+    bindRigSlider('rig-gate', 'gateThresholdDb', 1);
+    bindRigSlider('rig-eq-bass', 'bassDb', 1);
+    bindRigSlider('rig-eq-mid', 'midDb', 1);
+    bindRigSlider('rig-eq-treble', 'trebleDb', 1);
+    bindRigSlider('rig-delay', 'delayMix', 0.01);
+    bindRigSlider('rig-reverb', 'reverbMix', 0.01);
+    bindRigSlider('rig-level', 'masterLevel', 0.01);
+
+    // Demo DI, Synchronized Recording, Re-amp & Export WAV
+    if (el['btn-rig-demo-di']) {
+      el['btn-rig-demo-di'].addEventListener('click', async () => {
+        const btn = el['btn-rig-demo-di'];
+        btn.disabled = true;
+        try {
+          await recorder.loadDemoTake(state, () => syncTakeUI());
+          startMeterLoop();
+          syncRigStatusUI();
+          syncTakeUI();
+          showToast('正在用内置示例 DI 试听当前 NAM 箱头与 IR');
+        } catch (err) {
+          showToast('试听失败：' + ((err && err.message) || '未知错误'));
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    }
+
+    if (el['btn-rig-record']) {
+      el['btn-rig-record'].addEventListener('click', async () => {
+        const info = recorder.getInfo();
+        if (info.status === 'recording') {
+          const take = recorder.stopTake();
+          updatePlayButtonUI();
+          syncTakeUI();
+          showToast(`跟录完成：${take ? take.durationSec.toFixed(1) : '0'}s（可随时切换 NAM 箱头回放 Re-amp）`);
+          return;
+        }
+        try {
+          await recorder.startTake(state);
+          startMeterLoop();
+          updatePlayButtonUI();
+          syncRigStatusUI();
+          syncTakeUI();
+          showToast(rig.isInputConnected() ? '已开始同步跟录（声卡 DI + 伴奏）' : '未连接声卡，已自动注入示例 DI 跟录演示');
+        } catch (err) {
+          showToast('跟录启动失败：' + ((err && err.message) || '未知错误'));
+        }
+      });
+    }
+
+    if (el['btn-rig-reamp']) {
+      el['btn-rig-reamp'].addEventListener('click', () => {
+        const info = recorder.getInfo();
+        if (info.status === 'reamping') {
+          recorder.stopReamp();
+          syncTakeUI();
+          return;
+        }
+        if (recorder.playReamp(() => syncTakeUI())) {
+          updatePlayButtonUI();
+          syncTakeUI();
+          showToast('正在实时 Re-amp 回放，可直接切换不同箱头 / IR 对比音色');
+        }
+      });
+    }
+
+    if (el['btn-rig-export']) {
+      el['btn-rig-export'].addEventListener('click', async () => {
+        const btn = el['btn-rig-export'];
+        btn.disabled = true;
+        btn.textContent = '导出中…';
+        try {
+          const res = await recorder.exportTakeWav('mix');
+          const url = URL.createObjectURL(res.blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = res.filename;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 4000);
+          showToast(`已导出 ${res.filename}`);
+        } catch (err) {
+          showToast('导出混音失败：' + ((err && err.message) || '未知错误'));
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '导出混音 WAV';
+          syncTakeUI();
+        }
+      });
+    }
+  }
+
   function init() {
     cacheElements();
     bindGlobalControls();
+    bindGuitarRigControls();
     loadPreset('rock-am');
     renderPalette();
     syncMixerUIFromEngine();
@@ -2197,6 +2537,7 @@
     syncSpeedTrainerUI();
     setWorkspaceMode(state.workspaceMode);
     engine.preloadSamples();
+    rig.preloadAssets();
   }
 
   if (document.readyState === 'loading') {

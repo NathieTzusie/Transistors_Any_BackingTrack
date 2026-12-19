@@ -6,7 +6,7 @@
   <title>Transistor Backing Studio · 电吉他 Solo 伴奏工作站</title>
   <meta name="description" content="网页版电吉他 Solo 伴奏生成工作站：支持自定义和弦进行转译、拖拽编曲、16小节多轨时间轴、钢琴/民谣吉他/贝斯/架子鼓伴奏与动态指板音阶提示。" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231C1E22'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23E59A3B' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23E05246'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css?v=2" />
+  <link rel="stylesheet" href="css/style.css?v=4" />
 </head>
 <body>
   <div class="studio-shell">
@@ -399,6 +399,70 @@
           <div id="fretboard-container" class="fretboard-scroll"></div>
         </div>
       </div>
+
+      <!-- Phase 3: TONE3000 NAM Audio Interface Rig & Synchronized DI Re-amp Strip (Solo Mode Only) -->
+      <div id="solo-rig-panel" class="solo-rig-panel" aria-label="声卡直连与 TONE3000 NAM 效果台">
+        <div class="rig-header-row">
+          <div class="rig-group">
+            <span class="daw-title">TONE3000 NAM 声卡效果台</span>
+            <span id="rig-engine-badge" class="sample-badge">NAM 待命</span>
+          </div>
+
+          <div class="rig-group">
+            <button id="btn-rig-input" class="btn btn-sm" type="button">连接声卡输入</button>
+            <select id="rig-device-select" class="select-ctrl select-xs" aria-label="音频输入设备">
+              <option value="">默认声卡输入</option>
+            </select>
+            <select id="rig-channel-select" class="select-ctrl select-xs" aria-label="声卡输入通道">
+              <option value="0">Ch 1 (Inst)</option>
+              <option value="1">Ch 2</option>
+            </select>
+            <div class="rig-meter-wrap" title="输入电平与削波指示">
+              <div class="rig-meter-bar"><div id="rig-meter-fill" class="rig-meter-fill"></div></div>
+              <i id="rig-clip-led" class="activity-led"></i>
+            </div>
+            <select id="rig-monitor-mode" class="select-ctrl select-xs" aria-label="监听模式">
+              <option value="wet">软件实时监听 (Wet)</option>
+              <option value="diOnly">硬件直通监听 (仅录DI)</option>
+            </select>
+          </div>
+
+          <div class="rig-group">
+            <button id="btn-rig-demo-di" class="btn btn-sm" type="button" title="无需连接吉他，立即用内置干声试听当前 NAM 箱头与 IR">试听示例 DI</button>
+            <button id="btn-rig-record" class="btn btn-sm btn-record" type="button">● 跟录 Take</button>
+            <button id="btn-rig-reamp" class="btn btn-sm" type="button" disabled>▶ 回放 Re-amp</button>
+            <span id="rig-take-badge" class="daw-hint">暂无录音</span>
+            <button id="btn-rig-export" class="btn btn-sm" type="button" disabled>导出混音 WAV</button>
+          </div>
+        </div>
+
+        <div class="rig-dsp-row">
+          <div class="ctrl-cluster">
+            <span class="ctrl-label">箱头 NAM</span>
+            <select id="rig-amp-select" class="select-ctrl select-xs" aria-label="选择 NAM 箱头模型"></select>
+            <button id="btn-rig-load-nam" class="btn btn-sm" type="button" title="加载从 TONE3000 下载的 .nam 模型（也可直接拖入本面板）">加载 .nam</button>
+            <input id="rig-nam-file" type="file" accept=".nam,.json" style="display:none;" />
+          </div>
+
+          <div class="ctrl-cluster">
+            <span class="ctrl-label">箱体 IR</span>
+            <select id="rig-cab-select" class="select-ctrl select-xs" aria-label="选择箱体 IR"></select>
+            <button id="btn-rig-load-ir" class="btn btn-sm" type="button" title="加载自定义 .wav 箱体脉冲响应（也可直接拖入本面板）">加载 IR</button>
+            <input id="rig-ir-file" type="file" accept=".wav,audio/wav" style="display:none;" />
+          </div>
+
+          <div class="rig-tone-cluster">
+            <label class="rig-knob">Drive <input id="rig-drive" class="rig-slider-xs" type="range" min="-12" max="18" value="0" aria-label="输入增益 Drive" /></label>
+            <label class="rig-knob">Gate <input id="rig-gate" class="rig-slider-xs" type="range" min="-75" max="-25" value="-60" aria-label="噪声门 Gate" /></label>
+            <label class="rig-knob">Bass <input id="rig-eq-bass" class="rig-slider-xs" type="range" min="-12" max="12" value="0" aria-label="低频 EQ" /></label>
+            <label class="rig-knob">Mid <input id="rig-eq-mid" class="rig-slider-xs" type="range" min="-12" max="12" value="0" aria-label="中频 EQ" /></label>
+            <label class="rig-knob">Treble <input id="rig-eq-treble" class="rig-slider-xs" type="range" min="-12" max="12" value="0" aria-label="高频 EQ" /></label>
+            <label class="rig-knob">Delay <input id="rig-delay" class="rig-slider-xs" type="range" min="0" max="60" value="18" aria-label="延迟混合 Delay" /></label>
+            <label class="rig-knob">Reverb <input id="rig-reverb" class="rig-slider-xs" type="range" min="0" max="60" value="20" aria-label="混响混合 Reverb" /></label>
+            <label class="rig-knob">Rig <input id="rig-level" class="rig-slider-xs" type="range" min="0" max="120" value="85" aria-label="效果台总音量" /></label>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- Mode 3: Speed Drill -->
@@ -517,13 +581,15 @@
 
   <div id="studio-toast" class="studio-toast" role="status" aria-live="polite"></div>
 
-  <script src="js/chords.js?v=2"></script>
-  <script src="js/patterns.js?v=2"></script>
-  <script src="js/audio-engine.js?v=2"></script>
-  <script src="js/fretboard.js?v=2"></script>
-  <script src="js/storage.js?v=2"></script>
-  <script src="js/speed-trainer.js?v=2"></script>
-  <script src="js/workspace-modes.js?v=2"></script>
-  <script src="js/app.js?v=2"></script>
+  <script src="js/chords.js?v=4"></script>
+  <script src="js/patterns.js?v=4"></script>
+  <script src="js/audio-engine.js?v=4"></script>
+  <script src="js/fretboard.js?v=4"></script>
+  <script src="js/storage.js?v=4"></script>
+  <script src="js/speed-trainer.js?v=4"></script>
+  <script src="js/guitar-rig.js?v=4"></script>
+  <script src="js/recorder.js?v=4"></script>
+  <script src="js/workspace-modes.js?v=4"></script>
+  <script src="js/app.js?v=4"></script>
 </body>
 </html>

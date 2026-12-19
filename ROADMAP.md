@@ -76,18 +76,18 @@
 
 ---
 
-### [ ] Phase 3：声卡直连、TONE3000 开源 NAM 箱头 / IR 模拟与同步跟录 Re-amp
+### [x] Phase 3：声卡直连、TONE3000 开源 NAM 箱头 / IR 模拟与同步跟录 Re-amp
 - **涉及文件**：`vendor/nam-wasm/`（内置开源 WASM Worklet 运行时）、`models/`（轻量开源 `.nam` 与 `.wav` IR 预设）、`js/guitar-rig.js`（新增）、`js/recorder.js`（新增）、`js/audio-engine.js`、`js/app.js`、`index.html`、`css/style.css`、`tests/run-tests.mjs`
 - **技术架构要点**：
   - 基于 TONE3000 官方开源的 **`tone-3000/nam-wasm`**（`neural-amp-modeler-wasm`，MIT License），使用 WebAssembly `AudioWorkletNode` 直接在音频线程推理 `.nam` 模型，**无需 `SharedArrayBuffer` 或 `COOP/COEP` 响应头**，100% 兼容 GitHub Pages 静态部署。
   - 声卡输入层强制关闭浏览器 `echoCancellation` / `noiseSuppression` / `autoGainControl`，支持选择音频接口与单声道通道（Channel 1 / Channel 2）及输入电平表防削波指示。
 - **任务清单**：
-  - [ ] 集成 `nam-wasm` AudioWorklet 与完整吉他效果链：`Input Gain -> Noise Gate -> NAM Amp (.nam) -> ConvolverNode Cab IR (.wav) -> 3-Band EQ -> Delay / Reverb`。
-  - [ ] 内置 3–4 款精选轻量开源 `.nam` 箱头音色（Clean / Crunch / Blues Overdrive / High-Gain Lead）与匹配箱体 `.wav` IR，同时支持用户直接拖拽从 TONE3000 下载的任意 `.nam` 与 `.wav` IR 文件加载。
-  - [ ] 提供 **「软件实时监听 / 声卡硬件直通监听（仅录干声）」** 切换开关，兼顾超低延迟声卡与普通设备。
-  - [ ] 实现一键同步「跟录 Take」与 **干声 DI Re-amp**：伴奏播放时同步录制吉他干声 DI 与混合轨道，录完后可随时切换不同 `.nam` 箱头与 IR 实时回放对比自己的 Solo，并支持导出 `.wav`。
-  - [ ] 补充效果链 / 录音模块测试与浏览器实测，更新 `ROADMAP.md` 并推送至 `origin/main`。
-- **提交记录**：_待完成_
+  - [x] 集成 `nam-wasm` AudioWorklet 与完整吉他效果链：`Input Gain -> Noise Gate -> NAM Amp (.nam) -> ConvolverNode Cab IR (.wav) -> 3-Band EQ -> Delay / Reverb`。
+  - [x] 内置 3–4 款精选轻量开源 `.nam` 箱头音色（Clean / Crunch / Blues Overdrive / High-Gain Lead）与匹配箱体 `.wav` IR，同时支持用户直接拖拽从 TONE3000 下载的任意 `.nam` 与 `.wav` IR 文件加载。
+  - [x] 提供 **「软件实时监听 / 声卡硬件直通监听（仅录干声）」** 切换开关，兼顾超低延迟声卡与普通设备。
+  - [x] 实现一键同步「跟录 Take」与 **干声 DI Re-amp**：伴奏播放时同步录制吉他干声 DI 与混合轨道，录完后可随时切换不同 `.nam` 箱头与 IR 实时回放对比自己的 Solo，并支持导出 `.wav`。
+  - [x] 补充效果链 / 录音模块测试与浏览器实测，更新 `ROADMAP.md` 并推送至 `origin/main`。
+- **提交记录**：已完成并推送至 `origin/main`（Phase 3 TONE3000 nam-wasm 声卡直连箱头/IR 效果链与同步干声 DI 跟录 Re-amp）
 
 ---
 
