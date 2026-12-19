@@ -927,6 +927,11 @@
       }
       await ensureInitialized();
       disconnectLiveInput();
+      try {
+        if (typeof navigator !== 'undefined' && navigator.audioSession) {
+          navigator.audioSession.type = 'play-and-record';
+        }
+      } catch (_) {}
 
       const c = cfg || {};
       const targetSr = (ctx && ctx.sampleRate) ? ctx.sampleRate : 48000;

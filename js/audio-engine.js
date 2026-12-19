@@ -1057,6 +1057,53 @@
       return fetchPromise;
     }
 
+    function isAppleMobile() {
+      if (typeof navigator === 'undefined') return false;
+      const ua = navigator.userAgent || '';
+      const maxTouch = Number(navigator.maxTouchPoints || 0);
+      return /iPad|iPhone|iPod/i.test(ua) || (/Macintosh/i.test(ua) && maxTouch > 1);
+    }
+
+    function configureAudioSession(preferredType) {
+      try {
+        if (typeof navigator !== 'undefined' && navigator.audioSession) {
+          const cur = navigator.audioSession.type;
+          const next = preferredType || 'playback';
+          if (cur !== next && cur !== 'play-and-record') {
+            navigator.audioSession.type = next;
+          }
+        }
+      } catch (_) {}
+    }
+
+    function unlockWebKitAudio(ctx) {
+      if (!ctx) return;
+      try {
+        const silentBuf = ctx.createBuffer(1, 1, ctx.sampleRate || 44100);
+        const src = ctx.createBufferSource();
+        src.buffer = silentBuf;
+        src.connect(ctx.destination);
+        src.start(0);
+      } catch (_) {}
+    }
+
+    function safeDecodeAudioData(targetCtx, arrayBuf) {
+      return new Promise((resolve, reject) => {
+        try {
+          const maybePromise = targetCtx.decodeAudioData(
+            arrayBuf,
+            (decoded) => resolve(decoded),
+            (err) => reject(err || new Error('decodeAudioData failed'))
+          );
+          if (maybePromise && typeof maybePromise.then === 'function') {
+            maybePromise.then(resolve, reject);
+          }
+        } catch (err) {
+          reject(err);
+        }
+      });
+    }
+
     async function decodeSamplesForContext(targetCtx) {
       if (!manifestData || rawSampleBytes.size === 0) return null;
       const bank = {
@@ -1072,7 +1119,7 @@
           const ab = rawSampleBytes.get(url);
           if (!ab) return null;
           try {
-            const audioBuf = await targetCtx.decodeAudioData(ab.slice(0));
+            const audioBuf = await safeDecodeAudioData(targetCtx, ab.slice(0));
             return { midi: Number(midiStr), buffer: audioBuf };
           } catch (_) {
             return null;
@@ -1086,7 +1133,7 @@
         const ab = rawSampleBytes.get(url);
         if (!ab) return;
         try {
-          bank.drums[hitName] = await targetCtx.decodeAudioData(ab.slice(0));
+          bank.drums[hitName] = await safeDecodeAudioData(targetCtx, ab.slice(0));
         } catch (_) {}
       }));
 
@@ -1114,11 +1161,18 @@
       return null;
     }
 
+    let webkitUnlocked = false;
+    let playGeneration = 0;
+
     function ensureContext() {
+      configureAudioSession('playback');
       if (!audioCtx) {
         const AudioCtx = root.AudioContext || root.webkitAudioContext;
+        const appleMobile = isAppleMobile();
         try {
-          audioCtx = new AudioCtx({ latencyHint: 'interactive', sampleRate: 48000 });
+          audioCtx = appleMobile
+            ? new AudioCtx({ latencyHint: 'interactive' })
+            : new AudioCtx({ latencyHint: 'interactive', sampleRate: 48000 });
         } catch (_) {
           try {
             audioCtx = new AudioCtx({ latencyHint: 'interactive' });
@@ -1129,8 +1183,12 @@
         buses = createMixerGraph(audioCtx, audioCtx.destination);
         applyMixerGains();
       }
-      if (audioCtx.state === 'suspended') {
-        audioCtx.resume();
+      if (audioCtx.state !== 'running') {
+        try { audioCtx.resume(); } catch (_) {}
+      }
+      if (!webkitUnlocked) {
+        webkitUnlocked = true;
+        unlockWebKitAudio(audioCtx);
       }
       ensureLiveDecodedBank();
       return audioCtx;
@@ -1437,6 +1495,7 @@
       updateArrangement(stateRef);
 
       stop(true);
+      const gen = ++playGeneration;
       isPlaying = true;
       outroArmed = false;
       pendingLoopWrap = false;
@@ -1456,15 +1515,34 @@
       scheduledBarEpochs.length = 0;
       pendingActivityCallbacks.length = 0;
       lastScheduledBarKey = '';
-      nextBarStartTime = ctx.currentTime + 0.06;
 
-      schedulerTick();
-      timerId = setInterval(schedulerTick, 25);
+      const startScheduler = () => {
+        if (!isPlaying || gen !== playGeneration) return;
+        nextBarStartTime = ctx.currentTime + 0.06;
+        schedulerTick();
+        timerId = setInterval(schedulerTick, 25);
+      };
+
+      if (ctx.state !== 'running' && typeof ctx.resume === 'function') {
+        try {
+          const p = ctx.resume();
+          if (p && typeof p.then === 'function') {
+            p.then(startScheduler, startScheduler);
+          } else {
+            startScheduler();
+          }
+        } catch (_) {
+          startScheduler();
+        }
+      } else {
+        startScheduler();
+      }
 
       if (callbacks.onStateChange) callbacks.onStateChange();
     }
 
     function stop(silent) {
+      playGeneration++;
       isPlaying = false;
       outroArmed = false;
       pendingLoopWrap = false;
