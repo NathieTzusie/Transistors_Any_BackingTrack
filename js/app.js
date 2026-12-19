@@ -28,6 +28,7 @@
     },
     selectedSlot: { section: 'main', barIndex: 0, beatIndex: 0 },
     paletteMode: 'root', // 'root' | 'diatonic' | 'advisor'
+    paletteStepMode: 'beat', // 'beat' | 'bar'
     advisorCategory: 'all',
     leadSheetPaperMode: false,
     paletteRoot: 'C',
@@ -104,7 +105,7 @@
       'fretboard-scale-caption', 'fretboard-container',
       'timeline-summary-badge', 'timeline-viewport', 'timeline-canvas',
       'timeline-playhead', 'timeline-rows',
-      'palette-mode-switch', 'palette-root-tabs', 'palette-chips',
+      'palette-mode-switch', 'palette-target-badge', 'palette-step-switch', 'palette-root-tabs', 'palette-chips',
       'btn-dsl-ir', 'btn-dsl-help', 'dsl-help-box', 'dsl-input',
       'btn-apply-dsl', 'btn-sync-dsl', 'dsl-status', 'dsl-ir-preview',
       'studio-toast'
@@ -1901,6 +1902,7 @@
         state.selectedSlot = { section: sec, barIndex: barIdx, beatIndex: beatIdx };
         rows.querySelectorAll('.beat-slot.selected').forEach((s) => s.classList.remove('selected'));
         slot.classList.add('selected');
+        updatePaletteTargetBadge();
         if (!engine.isPlaying()) updateSoloStageDisplay();
         if (state.paletteMode === 'advisor') renderPalette();
       });
@@ -1934,11 +1936,65 @@
     });
   }
 
+  function updatePaletteTargetBadge() {
+    const badge = el['palette-target-badge'];
+    if (!badge) return;
+    const sel = state.selectedSlot || { section: 'main', barIndex: 0, beatIndex: 0 };
+    const isMulti = SongForm && state.songForm && SongForm.isMultiForm(state.songForm);
+    const spec = (sel.section === 'main' && isMulti) ? state.expandedMainSpecs[sel.barIndex] : null;
+    const secLabel = sel.section === 'intro'
+      ? 'INTRO'
+      : (sel.section === 'outro' ? 'OUTRO' : (spec ? `${spec.sectionId}段` : 'MAIN'));
+    const barNum = spec ? (spec.barInSection + 1) : (sel.barIndex + 1);
+    const posStr = state.paletteStepMode === 'bar'
+      ? `${secLabel} 第${barNum}小节 (整小节)`
+      : `${secLabel} ${barNum}.${sel.beatIndex + 1}`;
+    badge.textContent = `写入目标：${posStr}`;
+  }
+
+  function advanceSelectedSlot(stepByBar) {
+    const sel = state.selectedSlot || { section: 'main', barIndex: 0, beatIndex: 0 };
+    const secBars = state.sections[sel.section] || [];
+    if (!secBars.length) return;
+
+    let nextBar = sel.barIndex;
+    let nextBeat = sel.beatIndex;
+    if (stepByBar) {
+      nextBar = (sel.barIndex + 1) % secBars.length;
+      nextBeat = 0;
+    } else {
+      nextBeat = sel.beatIndex + 1;
+      if (nextBeat >= state.beatsPerBar) {
+        nextBeat = 0;
+        nextBar = (sel.barIndex + 1) % secBars.length;
+      }
+    }
+
+    state.selectedSlot = { section: sel.section, barIndex: nextBar, beatIndex: nextBeat };
+    const rows = el['timeline-rows'];
+    if (rows) {
+      rows.querySelectorAll('.beat-slot.selected').forEach((s) => s.classList.remove('selected'));
+      const nextSlot = rows.querySelector(
+        `.beat-slot[data-section="${sel.section}"][data-bar="${nextBar}"][data-beat="${nextBeat}"]`
+      );
+      if (nextSlot) {
+        nextSlot.classList.add('selected');
+        if (typeof nextSlot.scrollIntoView === 'function') {
+          nextSlot.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+      }
+    }
+    updatePaletteTargetBadge();
+    if (!engine.isPlaying()) updateSoloStageDisplay();
+    if (state.paletteMode === 'advisor') renderPalette();
+  }
+
   // Render Preset Chord Palette & Harmony Advisor (3rd tab)
   function renderPalette() {
     const rootsContainer = el['palette-root-tabs'];
     const chipsContainer = el['palette-chips'];
     if (!rootsContainer || !chipsContainer) return;
+    updatePaletteTargetBadge();
 
     if (state.paletteMode === 'advisor' && HarmonyAdvisor) {
       const sel = state.selectedSlot || { section: 'main', barIndex: 0, beatIndex: 0 };
@@ -2031,14 +2087,12 @@
     container.querySelectorAll('.chord-chip').forEach((chip) => {
       const sym = chip.dataset.chord;
       chip.addEventListener('click', () => {
-        const parsed = Chords.parseChord(sym, state.songKey);
-        if (parsed.valid && parsed.type === 'chord') {
-          engine.auditionChord(parsed);
+        const sel = state.selectedSlot || { section: 'main', barIndex: 0, beatIndex: 0 };
+        const wholeBar = state.paletteStepMode === 'bar';
+        const ok = setChordAtBeat(sel.section, sel.barIndex, wholeBar ? 0 : sel.beatIndex, sym, wholeBar);
+        if (ok) {
+          advanceSelectedSlot(wholeBar || sym === '%');
         }
-      });
-      chip.addEventListener('dblclick', () => {
-        const sel = state.selectedSlot;
-        setChordAtBeat(sel.section, sel.barIndex, sel.beatIndex, sym, false);
       });
       chip.addEventListener('dragstart', (e) => {
         e.dataTransfer.setData('text/plain', sym);
@@ -3054,6 +3108,18 @@
         renderPalette();
       });
     });
+
+    // Palette Step Mode Switch (beat-by-beat vs whole-bar auto-advance)
+    if (el['palette-step-switch']) {
+      el['palette-step-switch'].querySelectorAll('.seg-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.paletteStepMode = btn.dataset.step === 'bar' ? 'bar' : 'beat';
+          el['palette-step-switch'].querySelectorAll('.seg-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          updatePaletteTargetBadge();
+        });
+      });
+    }
 
     // DSL Panel Actions
     el['btn-apply-dsl'].addEventListener('click', () => applyDSLFromEditor());

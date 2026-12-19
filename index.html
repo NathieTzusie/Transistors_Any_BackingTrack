@@ -6,7 +6,7 @@
   <title>Transistor Backing Studio · 电吉他 Solo 伴奏工作站</title>
   <meta name="description" content="网页版电吉他 Solo 伴奏生成工作站：支持自定义和弦进行转译、拖拽编曲、16小节多轨时间轴、钢琴/民谣吉他/贝斯/架子鼓伴奏与动态指板音阶提示。" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231C1E22'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23E59A3B' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23E05246'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css?v=12" />
+  <link rel="stylesheet" href="css/style.css?v=13" />
 </head>
 <body>
   <div class="studio-shell">
@@ -287,7 +287,7 @@
         <!-- Preset Chord Palette -->
         <article class="panel-card">
           <div class="panel-header">
-            <h2 class="panel-title">和弦库 (拖拽至小节或节拍)</h2>
+            <h2 class="panel-title">和弦库 (点选即填 / 拖拽)</h2>
             <div id="palette-mode-switch" class="segmented-ctrl">
               <button type="button" class="seg-btn active" data-pmode="root">按根音</button>
               <button type="button" class="seg-btn" data-pmode="diatonic">顺阶和弦</button>
@@ -295,10 +295,18 @@
             </div>
           </div>
 
+          <div class="palette-target-row">
+            <span id="palette-target-badge" class="palette-target-badge" title="点击下方和弦将直接写入此格子并自动跳至下一格">写入目标：MAIN 1.1</span>
+            <div id="palette-step-switch" class="segmented-ctrl segmented-ctrl-sm" role="group" aria-label="点选步进模式">
+              <button type="button" class="seg-btn active" data-step="beat" title="点一下写入当前拍并跳到下一拍">按拍步进</button>
+              <button type="button" class="seg-btn" data-step="bar" title="点一下填满整小节并跳到下一小节">整小节</button>
+            </div>
+          </div>
+
           <div id="palette-root-tabs" class="root-tabs"></div>
           <div id="palette-chips" class="palette-grid"></div>
           <p class="palette-tip">
-            提示：点击试听 · 拖拽到时间轴节拍或小节标尺 · 双击和弦块快速写入当前选中节拍
+            触屏/快捷：选中时间轴格子 → 点一下和弦直接写入并自动跳到下一格（桌面端亦支持拖拽）
           </p>
         </article>
 
@@ -675,6 +683,6 @@
   <script src="js/midi-export.js?v=8"></script>
   <script src="js/ear-trainer.js?v=8"></script>
   <script src="js/workspace-modes.js?v=8"></script>
-  <script src="js/app.js?v=12"></script>
+  <script src="js/app.js?v=13"></script>
 </body>
 </html>
