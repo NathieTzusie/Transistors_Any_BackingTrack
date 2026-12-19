@@ -140,10 +140,21 @@
         : 'N.C.';
       const isActiveBar = options.activeSection === 'main' && options.activeBarIndex === barIndex;
 
+      const isMulti = Boolean(barEntry && barEntry.isMultiForm);
+      const secId = (barEntry && barEntry.formSectionId) || 'A';
+      const barNumInSec = isMulti ? (barEntry.barInSection + 1) : (barIndex + 1);
+      const secComp = (barEntry && barEntry.sectionComplexity) || (state && state.complexity) || 3;
+      const isFormStart = Boolean(isMulti && barEntry.isFormSectionStart);
+
       return {
         barIndex,
         barNumber: barIndex + 1,
-        label: `M${barIndex + 1}`,
+        label: isMulti ? `${secId}${barNumInSec}` : `M${barIndex + 1}`,
+        formSectionId: secId,
+        sectionComplexity: secComp,
+        isFormSectionStart: isFormStart,
+        isMultiForm: isMulti,
+        sectionBadge: isFormStart ? `${secId}·Lv.${secComp}` : '',
         hasChords,
         isSplitBar,
         segments,

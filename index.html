@@ -6,7 +6,7 @@
   <title>Transistor Backing Studio · 电吉他 Solo 伴奏工作站</title>
   <meta name="description" content="网页版电吉他 Solo 伴奏生成工作站：支持自定义和弦进行转译、拖拽编曲、16小节多轨时间轴、钢琴/民谣吉他/贝斯/架子鼓伴奏与动态指板音阶提示。" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231C1E22'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23E59A3B' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23E05246'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css?v=6" />
+  <link rel="stylesheet" href="css/style.css?v=7" />
 </head>
 <body>
   <div class="studio-shell">
@@ -191,6 +191,25 @@
           </div>
         </div>
 
+        <div id="song-form-bar" class="song-form-bar" aria-label="多段落曲式编排栏">
+          <div class="song-form-group">
+            <span class="ctrl-label">曲式段落</span>
+            <div id="song-form-sections" class="song-form-group"></div>
+          </div>
+          <div class="song-form-group">
+            <span class="ctrl-label">播放链</span>
+            <div id="song-form-chain" class="form-chain-wrap"></div>
+          </div>
+          <div class="song-form-group">
+            <select id="song-form-preset" class="select-ctrl select-xs" aria-label="快速曲式模板">
+              <option value="single">单段 Main (A)</option>
+              <option value="ab">主副歌 (A→B)</option>
+              <option value="aaba">经典 AABA</option>
+              <option value="ababcb">完整曲式 (ABABCB)</option>
+            </select>
+          </div>
+        </div>
+
         <div class="daw-scroll-frame">
           <aside class="track-headers-col" aria-label="轨道控制区">
             <div class="th-section-spacer">段落结构</div>
@@ -297,6 +316,7 @@
             <div><strong>3. 前奏 / 尾奏：</strong><code>intro: | Dm7 | A7 |</code> 或 <code>outro 1.3: G7</code>（留空则为纯架子鼓）</div>
             <div><strong>4. 级数和弦：</strong>可写 <code>| i | VI | III | V7 |</code> 或 <code>| ii7 | V7 | Imaj7 |</code> 自动按当前调性转译</div>
             <div><strong>5. 演奏切口与抢拍：</strong>和弦后加 <code>!</code> 如 <code>E7!</code> 为全乐队齐奏停顿（留白供吉他加花）；加 <code>^</code> 如 <code>^Fmaj7</code> 为提前半拍抢拍切分</div>
+            <div><strong>6. 多段落曲式：</strong><code>form: A -> A -> B -> A</code>，分段定义 <code>A (Lv.2): | Am | F |</code> 与 <code>B (Lv.4): | C | G |</code></div>
           </div>
 
           <textarea id="dsl-input" class="dsl-textarea" spellcheck="false" aria-label="和弦进行转译文本"></textarea>
@@ -611,17 +631,18 @@
 
   <div id="studio-toast" class="studio-toast" role="status" aria-live="polite"></div>
 
-  <script src="js/chords.js?v=6"></script>
-  <script src="js/patterns.js?v=6"></script>
-  <script src="js/audio-engine.js?v=6"></script>
-  <script src="js/fretboard.js?v=6"></script>
-  <script src="js/storage.js?v=6"></script>
-  <script src="js/speed-trainer.js?v=6"></script>
-  <script src="js/guitar-rig.js?v=6"></script>
-  <script src="js/recorder.js?v=6"></script>
-  <script src="js/midi-export.js?v=6"></script>
-  <script src="js/ear-trainer.js?v=6"></script>
-  <script src="js/workspace-modes.js?v=6"></script>
-  <script src="js/app.js?v=6"></script>
+  <script src="js/chords.js?v=7"></script>
+  <script src="js/song-form.js?v=71"></script>
+  <script src="js/patterns.js?v=7"></script>
+  <script src="js/audio-engine.js?v=7"></script>
+  <script src="js/fretboard.js?v=7"></script>
+  <script src="js/storage.js?v=7"></script>
+  <script src="js/speed-trainer.js?v=7"></script>
+  <script src="js/guitar-rig.js?v=7"></script>
+  <script src="js/recorder.js?v=7"></script>
+  <script src="js/midi-export.js?v=7"></script>
+  <script src="js/ear-trainer.js?v=7"></script>
+  <script src="js/workspace-modes.js?v=7"></script>
+  <script src="js/app.js?v=71"></script>
 </body>
 </html>

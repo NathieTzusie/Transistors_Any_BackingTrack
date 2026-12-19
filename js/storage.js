@@ -66,6 +66,7 @@
         outro: outroBarsList
       },
       dsl: typeof raw.dsl === 'string' ? raw.dsl : '',
+      songForm: raw.songForm && typeof raw.songForm === 'object' ? cloneJson(raw.songForm) : null,
       mixer: raw.mixer && typeof raw.mixer === 'object' ? cloneJson(raw.mixer) : null
     };
   }
@@ -242,10 +243,22 @@
     return null;
   }
 
+  function getSongFormApi() {
+    if (root.BackingTrack && root.BackingTrack.SongForm) return root.BackingTrack.SongForm;
+    if (typeof require === 'function') {
+      try { return require('./song-form.js'); } catch (_) { return null; }
+    }
+    return null;
+  }
+
   function encodeShareHash(state, chordsApi) {
     const Chords = getChordsApi(chordsApi);
+    const SongForm = getSongFormApi();
     if (!state || !Chords) return '#share=';
     const rawBpb = Number(state.beatsPerBar);
+    const dslText = (SongForm && state.songForm && SongForm.isMultiForm(state.songForm))
+      ? SongForm.serializeSongFormDSL(state, Chords)
+      : Chords.serializeTrackToDSL(state);
     const payload = {
       v: 1,
       n: String(state.customTitle || '').slice(0, 60),
@@ -259,13 +272,17 @@
       ib: [1, 2, 4].includes(Number(state.introBars)) ? Number(state.introBars) : 2,
       oe: state.outroEnabled ? 1 : 0,
       ob: [1, 2, 4].includes(Number(state.outroBars)) ? Number(state.outroBars) : 2,
-      d: Chords.serializeTrackToDSL(state)
+      d: dslText
     };
     if (state.keysVoice && state.keysVoice !== 'piano') {
       payload.kv = ['ep', 'organ'].includes(state.keysVoice) ? state.keysVoice : 'piano';
     }
     if (state.swingAmount !== undefined && state.swingAmount !== null && state.swingAmount !== 'auto' && state.swingAmount !== '') {
       payload.sw = Math.max(0, Math.min(100, Math.round(Number(state.swingAmount) || 0)));
+    }
+    if (SongForm && state.songForm && SongForm.isMultiForm(state.songForm)) {
+      const compactSf = SongForm.toCompactShareObject(state.songForm, payload.t, Chords);
+      if (compactSf) payload.sf = compactSf;
     }
     return '#share=' + utf8ToBase64Url(JSON.stringify(payload));
   }
@@ -276,6 +293,7 @@
     if (!match) return null;
 
     const Chords = getChordsApi(chordsApi);
+    const SongForm = getSongFormApi();
     if (!Chords) return { ok: false, error: '和弦转译模块未就绪' };
 
     try {
@@ -293,17 +311,63 @@
       };
       const rawBpb = Number(obj.t);
       const beatsPerBar = (rawBpb === 3 || rawBpb === 6) ? rawBpb : 4;
-      const transpiled = Chords.transpileProgression(obj.d, {
-        beatsPerBar,
-        defaultMainBars: 4,
-        maxMainBars: 16,
-        songKey
-      });
-      if (!transpiled || !transpiled.ok) {
-        return {
-          ok: false,
-          error: (transpiled && transpiled.errors && transpiled.errors[0]) || '分享链接中的和弦语法无效'
+      const complexity = Math.max(1, Math.min(5, Math.round(Number(obj.c) || 3)));
+
+      let songForm = null;
+      let transpiled = null;
+
+      if (SongForm && obj.sf) {
+        songForm = SongForm.fromCompactShareObject(obj.sf, songKey, beatsPerBar, complexity, Chords);
+      }
+
+      if (songForm) {
+        const edgeParsed = SongForm.parseSongFormDSL(obj.d, {
+          beatsPerBar,
+          songKey,
+          complexity,
+          existingSongForm: songForm
+        }, Chords);
+        const expanded = SongForm.expandMainSpecs({ songForm, beatsPerBar, complexity });
+        transpiled = {
+          ok: true,
+          errors: [],
+          warnings: [],
+          sections: {
+            intro: (edgeParsed && edgeParsed.sections && edgeParsed.sections.intro) || [],
+            main: expanded.map((s) => s.bar),
+            outro: (edgeParsed && edgeParsed.sections && edgeParsed.sections.outro) || []
+          },
+          mainBars: expanded.length
         };
+      } else if (SongForm && typeof SongForm.parseSongFormDSL === 'function') {
+        const parsedForm = SongForm.parseSongFormDSL(obj.d, {
+          beatsPerBar,
+          songKey,
+          complexity
+        }, Chords);
+        if (!parsedForm || !parsedForm.ok) {
+          return {
+            ok: false,
+            error: (parsedForm && parsedForm.errors && parsedForm.errors[0]) || '分享链接中的和弦语法无效'
+          };
+        }
+        transpiled = parsedForm;
+        if (parsedForm.isMultiForm && parsedForm.songForm) {
+          songForm = parsedForm.songForm;
+        }
+      } else {
+        transpiled = Chords.transpileProgression(obj.d, {
+          beatsPerBar,
+          defaultMainBars: 4,
+          maxMainBars: 16,
+          songKey
+        });
+        if (!transpiled || !transpiled.ok) {
+          return {
+            ok: false,
+            error: (transpiled && transpiled.errors && transpiled.errors[0]) || '分享链接中的和弦语法无效'
+          };
+        }
       }
 
       const introBars = [1, 2, 4].includes(Number(obj.ib)) ? Number(obj.ib) : 2;
@@ -322,13 +386,14 @@
           genre: ['rock', 'blues', 'funk', 'jazz', 'ballad', 'metal', 'neosoul'].includes(obj.g) ? obj.g : 'rock',
           keysVoice,
           swingAmount,
-          complexity: Math.max(1, Math.min(5, Math.round(Number(obj.c) || 3))),
+          complexity,
           songKey,
           introEnabled: Boolean(obj.ie),
           introBars,
           outroEnabled: Boolean(obj.oe),
           outroBars,
           dsl: obj.d,
+          songForm,
           transpiled
         }
       };

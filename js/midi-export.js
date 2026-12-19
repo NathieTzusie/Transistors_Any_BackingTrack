@@ -163,15 +163,28 @@
       const bars = (timeline && timeline.sections && timeline.sections[secName]) || [];
       if (!bars.length) continue;
 
-      conductorEvents.push({
-        tick: barOffsetTick,
-        order: -1,
-        bytes: makeMetaEvent(0x06, stringToUtf8Bytes(secLabels[secName] || secName))
-      });
+      if (secName === 'main' && bars[0] && bars[0].isMultiForm) {
+        // Multi-section Song Form markers emitted per section transition below
+      } else {
+        conductorEvents.push({
+          tick: barOffsetTick,
+          order: -1,
+          bytes: makeMetaEvent(0x06, stringToUtf8Bytes(secLabels[secName] || secName))
+        });
+      }
 
       for (let bIdx = 0; bIdx < bars.length; bIdx++) {
         const barOut = bars[bIdx];
         const barStartTick = barOffsetTick;
+
+        if (secName === 'main' && barOut && barOut.isMultiForm && barOut.isFormSectionStart) {
+          const formMarker = `Section ${barOut.formSectionId || 'A'} (Lv.${barOut.sectionComplexity || 3})`;
+          conductorEvents.push({
+            tick: barStartTick,
+            order: -1,
+            bytes: makeMetaEvent(0x06, stringToUtf8Bytes(formMarker))
+          });
+        }
 
         // Chord text meta markers on chord attacks
         const resolved = (barOut && barOut.resolvedBeats) || [];
@@ -313,6 +326,7 @@
 
     const trackNames = [];
     const chordMarkers = [];
+    const sectionMarkers = [];
     let timeSignature = null;
     let usPerQuarter = null;
     let noteOnCount = 0;
@@ -350,6 +364,7 @@
           p += len;
           if (metaType === 0x03) trackNames.push(decodeUtf8(payload));
           else if (metaType === 0x01) chordMarkers.push(decodeUtf8(payload));
+          else if (metaType === 0x06) sectionMarkers.push(decodeUtf8(payload));
           else if (metaType === 0x58 && payload.length >= 2) {
             timeSignature = `${payload[0]}/${Math.pow(2, payload[1])}`;
           } else if (metaType === 0x51 && payload.length >= 3) {
@@ -390,7 +405,8 @@
       noteOnCount,
       noteOffCount,
       drumNoteCount,
-      chordMarkers
+      chordMarkers,
+      sectionMarkers
     };
   }
 

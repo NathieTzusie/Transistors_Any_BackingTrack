@@ -1256,6 +1256,144 @@ test('Metal & Neo-Soul genres, Rhodes/Organ voices, MIDI GM programs, and Storag
   assert.equal(decoded.data.transpiled.sections.main[1].beats[2], '^C7b9');
 });
 
+test('SongForm manages A/B/C sections, AABA expansion, per-section dynamics, DSL round-trip, and transposition', () => {
+  const SongForm = require('../js/song-form.js');
+
+  const aTr = Chords.transpileProgression('| Am | F | C | G |', {
+    beatsPerBar: 4,
+    maxMainBars: 16,
+    songKey: { root: 'A', mode: 'minor' }
+  });
+  let sf = SongForm.createDefaultSongForm({
+    beatsPerBar: 4,
+    complexity: 1,
+    mainBars: aTr.sections.main
+  });
+  assert.equal(SongForm.isMultiForm(sf), false);
+
+  const baseState = {
+    bpm: 110,
+    beatsPerBar: 4,
+    genre: 'rock',
+    complexity: 1,
+    songKey: { root: 'A', mode: 'minor' },
+    introEnabled: false,
+    outroEnabled: false,
+    sections: { intro: [], main: aTr.sections.main, outro: [] },
+    songForm: sf
+  };
+
+  // Enable B (Chorus) & apply AABA form preset with high complexity on B
+  sf = SongForm.applyFormPreset(sf, 'aaba', baseState, Chords);
+  assert.equal(SongForm.getActiveSection(sf), sf.sections.B);
+  sf.activeSectionId = 'A';
+  assert.equal(SongForm.getActiveSection(sf), sf.sections.A);
+  SongForm.getActiveSection(sf).complexity = 1;
+  assert.equal(sf.sections.A.complexity, 1);
+  sf.sections.B.complexity = 5;
+  assert.equal(SongForm.isMultiForm(sf), true);
+  assert.deepEqual(sf.chain, ['A', 'A', 'B', 'A']);
+
+  const expandedState = Object.assign({}, baseState, { songForm: sf });
+  const specs = SongForm.expandMainSpecs(expandedState, Chords);
+  assert.equal(specs.length, 16);
+  assert.equal(specs[0].sectionId, 'A');
+  assert.equal(specs[8].sectionId, 'B');
+  assert.equal(specs[8].isFormSectionStart, true);
+  assert.equal(specs[8].complexity, 5);
+  assert.equal(specs[12].sectionId, 'A');
+
+  // Verify Lv.1 A section vs Lv.5 B section dynamic density in compiled timeline
+  const tl = Patterns.generateTimelineEvents(expandedState);
+  assert.equal(tl.sections.main.length, 16);
+  const aEvents = tl.sections.main[0].drums.length + tl.sections.main[0].guitar.length + tl.sections.main[0].bass.length;
+  const bEvents = tl.sections.main[8].drums.length + tl.sections.main[8].guitar.length + tl.sections.main[8].bass.length;
+  assert.ok(bEvents > aEvents, `Expected B (Lv.5) events (${bEvents}) > A (Lv.1) events (${aEvents})`);
+
+  // Transposition updates A and B sections while preserving form chain
+  const transRes = SongForm.transposeSongForm(sf, { root: 'A', mode: 'minor' }, { root: 'C', mode: 'minor' }, Chords);
+  assert.equal(transRes.songForm.sections.A.bars[0].beats[0], 'Cm');
+  assert.equal(transRes.songForm.sections.B.bars[0].beats[0], 'Ab');
+
+  // Multi-section DSL serialize & parse round-trip
+  const dsl = SongForm.serializeSongFormDSL(expandedState, Chords);
+  assert.ok(dsl.includes('form: A -> A -> B -> A'));
+  assert.ok(dsl.includes('A (Lv.1):'));
+  assert.ok(dsl.includes('B (Lv.5):'));
+  const reparsed = SongForm.parseSongFormDSL(dsl, {
+    beatsPerBar: 4,
+    songKey: { root: 'A', mode: 'minor' },
+    complexity: 3
+  }, Chords);
+  assert.equal(reparsed.ok, true);
+  assert.equal(reparsed.isMultiForm, true);
+  assert.deepEqual(reparsed.songForm.chain, ['A', 'A', 'B', 'A']);
+  assert.equal(reparsed.songForm.sections.A.complexity, 1);
+  assert.equal(reparsed.songForm.sections.B.complexity, 5);
+  assert.equal(reparsed.mainBars, 16);
+});
+
+test('SongForm integrates cleanly with WorkspaceModes stream badges, MIDI sectionMarkers, and Storage/Share', () => {
+  const SongForm = require('../js/song-form.js');
+  const WorkspaceModes = require('../js/workspace-modes.js');
+  const MidiExport = require('../js/midi-export.js');
+  const Storage = require('../js/storage.js');
+
+  const aBars = Chords.transpileProgression('| C | G |', { beatsPerBar: 4, maxMainBars: 16, songKey: { root: 'C', mode: 'major' } }).sections.main;
+  const bBars = Chords.transpileProgression('| F | G |', { beatsPerBar: 4, maxMainBars: 16, songKey: { root: 'C', mode: 'major' } }).sections.main;
+  const sf = {
+    sections: {
+      A: { id: 'A', enabled: true, complexity: 2, bars: aBars },
+      B: { id: 'B', enabled: true, complexity: 4, bars: bBars },
+      C: { id: 'C', enabled: false, complexity: 3, bars: [] }
+    },
+    chain: ['A', 'B', 'A'],
+    activeSectionId: 'A'
+  };
+  const st = {
+    customTitle: 'Form Test',
+    bpm: 100,
+    beatsPerBar: 4,
+    genre: 'rock',
+    complexity: 2,
+    songKey: { root: 'C', mode: 'major' },
+    introEnabled: false,
+    introBars: 2,
+    outroEnabled: false,
+    outroBars: 2,
+    sections: { intro: [], main: SongForm.expandMainSpecs({ songForm: sf, beatsPerBar: 4 }, Chords).map((s) => s.bar), outro: [] },
+    songForm: sf
+  };
+
+  const tl = Patterns.generateTimelineEvents(st);
+  const stream = WorkspaceModes.buildChordStreamModel(st, tl);
+  assert.equal(stream.length, 6);
+  assert.equal(stream[0].label, 'A1');
+  assert.equal(stream[0].sectionBadge, 'A·Lv.2');
+  assert.equal(stream[2].label, 'B1');
+  assert.equal(stream[2].sectionBadge, 'B·Lv.4');
+  assert.equal(stream[4].label, 'A1');
+
+  const midiBytes = MidiExport.exportTimelineToMidiBytes(st, tl);
+  const summary = MidiExport.parseMidiSummary(midiBytes);
+  assert.deepEqual(summary.sectionMarkers, ['Section A (Lv.2)', 'Section B (Lv.4)', 'Section A (Lv.2)']);
+  assert.equal(summary.noteOnCount, summary.noteOffCount);
+
+  // Storage & #share= round-trip preserve SongForm
+  const saved = Storage.normalizeEntry(st);
+  assert.ok(saved.songForm);
+  assert.deepEqual(saved.songForm.chain, ['A', 'B', 'A']);
+
+  const hash = Storage.encodeShareHash(st, Chords);
+  const decoded = Storage.decodeShareHash(hash, Chords);
+  assert.equal(decoded.ok, true);
+  assert.ok(decoded.data.songForm);
+  assert.deepEqual(decoded.data.songForm.chain, ['A', 'B', 'A']);
+  assert.equal(decoded.data.songForm.sections.A.complexity, 2);
+  assert.equal(decoded.data.songForm.sections.B.complexity, 4);
+  assert.equal(decoded.data.transpiled.mainBars, 6);
+});
+
 
 
 

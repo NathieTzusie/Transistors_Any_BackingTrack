@@ -1,7 +1,7 @@
 (function (root) {
   'use strict';
 
-  const { Chords, Patterns, AudioEngine, Fretboard, Storage, SpeedTrainer, GuitarRig, Recorder, MidiExport, EarTrainer, WorkspaceModes } = root.BackingTrack;
+  const { Chords, SongForm, Patterns, AudioEngine, Fretboard, Storage, SpeedTrainer, GuitarRig, Recorder, MidiExport, EarTrainer, WorkspaceModes } = root.BackingTrack;
 
   const MAX_MAIN_BARS = 16;
 
@@ -19,6 +19,8 @@
     introBars: 2,
     outroEnabled: true,
     outroBars: 2,
+    songForm: SongForm ? SongForm.createDefaultSongForm({ beatsPerBar: 4, complexity: 3 }) : null,
+    expandedMainSpecs: [],
     sections: {
       intro: [],
       main: [],
@@ -64,6 +66,7 @@
     const ids = [
       'workspace-mode-tabs', 'mode-panel-create', 'mode-panel-solo', 'mode-panel-speed', 'mode-panel-ear',
       'btn-export-midi', 'btn-share-url',
+      'song-form-bar', 'song-form-sections', 'song-form-chain', 'song-form-preset',
       'solo-section-status', 'solo-quick-mixer', 'solo-chord-strip',
       'solo-ab-start', 'solo-ab-end', 'btn-solo-ab-clear',
       'fret-position-select', 'caged-shape-group',
@@ -256,6 +259,158 @@
     });
   }
 
+  function syncExpandedMainFromSongForm() {
+    if (!SongForm || !state.songForm) {
+      state.expandedMainSpecs = [];
+      return;
+    }
+    state.songForm = SongForm.normalizeSongForm(state.songForm, state);
+    state.expandedMainSpecs = SongForm.expandMainSpecs(state, Chords);
+    state.sections.main = state.expandedMainSpecs.map((s) => ({ beats: s.bar.beats.slice() }));
+    if (state.songForm.sections.A) {
+      state.complexity = state.songForm.sections.A.complexity;
+    }
+  }
+
+  function getActiveFormSection() {
+    if (!SongForm || !state.songForm || !state.songForm.sections) return null;
+    const id = state.songForm.activeSectionId;
+    return state.songForm.sections[id] || state.songForm.sections.A || null;
+  }
+
+  function resolveMainEditTarget(flatBarIndex) {
+    if (SongForm && state.songForm && state.expandedMainSpecs[flatBarIndex]) {
+      const spec = state.expandedMainSpecs[flatBarIndex];
+      const sec = state.songForm.sections[spec.sectionId];
+      if (sec && sec.bars[spec.barInSection]) {
+        return { bar: sec.bars[spec.barInSection], sectionId: spec.sectionId, barInSection: spec.barInSection, barsArr: sec.bars };
+      }
+    }
+    const bar = state.sections.main[flatBarIndex];
+    return bar ? { bar, sectionId: 'A', barInSection: flatBarIndex, barsArr: state.sections.main } : null;
+  }
+
+  function renderSongFormBar() {
+    if (!SongForm || !state.songForm || !el['song-form-bar']) return;
+    const sf = state.songForm;
+
+    if (el['song-form-sections']) {
+      el['song-form-sections'].innerHTML = SongForm.SECTION_IDS.map((id) => {
+        const meta = SongForm.SECTION_META[id];
+        const sec = sf.sections[id];
+        const isEnabled = Boolean(sec && sec.enabled);
+        const isActive = isEnabled && sf.activeSectionId === id;
+        const secCls = `form-sec-btn is-sec-${id.toLowerCase()}${isEnabled ? ' is-enabled' : ''}${isActive ? ' is-active' : ''}`;
+        if (!isEnabled) {
+          return `<button type="button" class="${secCls}" data-form-enable="${id}" title="启用并编辑 ${meta.name}">+ ${meta.name}</button>`;
+        }
+        const delBtn = id !== 'A'
+          ? `<span class="form-sec-disable" data-form-disable="${id}" title="停用 ${meta.name}">×</span>`
+          : '';
+        return `<button type="button" class="${secCls}" data-form-focus="${id}" title="编辑 ${meta.name}（${sec.bars.length} 小节 · Lv.${sec.complexity}）">${meta.name} · Lv.${sec.complexity}${delBtn}</button>`;
+      }).join('');
+
+      el['song-form-sections'].querySelectorAll('[data-form-enable]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.formEnable;
+          state.songForm = SongForm.enableSection(state.songForm, id, state, Chords);
+          syncExpandedMainFromSongForm();
+          const firstIdx = state.expandedMainSpecs.findIndex((s) => s.sectionId === id);
+          if (firstIdx >= 0) state.selectedSlot = { section: 'main', barIndex: firstIdx, beatIndex: 0 };
+          syncDSLInputFromTimeline();
+          refreshArrangementAndTimeline();
+          showToast(`已启用 ${SongForm.SECTION_META[id].name}（可在上方单独调小节数与复杂度）`);
+        });
+      });
+
+      el['song-form-sections'].querySelectorAll('[data-form-focus]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          const dis = e.target.closest('[data-form-disable]');
+          if (dis) {
+            e.stopPropagation();
+            const disId = dis.dataset.formDisable;
+            state.songForm = SongForm.disableSection(state.songForm, disId);
+            syncExpandedMainFromSongForm();
+            state.selectedSlot = { section: 'main', barIndex: 0, beatIndex: 0 };
+            syncDSLInputFromTimeline();
+            refreshArrangementAndTimeline();
+            showToast(`已移除 ${SongForm.SECTION_META[disId].name}`);
+            return;
+          }
+          const id = btn.dataset.formFocus;
+          state.songForm.activeSectionId = id;
+          const firstIdx = state.expandedMainSpecs.findIndex((s) => s.sectionId === id);
+          if (firstIdx >= 0) state.selectedSlot = { section: 'main', barIndex: firstIdx, beatIndex: 0 };
+          syncControlsFromState();
+          renderTimeline();
+        });
+      });
+    }
+
+    if (el['song-form-chain']) {
+      const chips = sf.chain.map((id, idx) => {
+        const delHtml = sf.chain.length > 1
+          ? `<span class="chain-del" data-chain-del="${idx}" title="从播放链移除">×</span>`
+          : '';
+        return (
+          `<span class="form-chain-chip is-sec-${id.toLowerCase()}" data-chain-focus="${id}" data-chain-idx="${idx}" title="点击定位到第 ${idx + 1} 段 (${id})">${id}${delHtml}</span>`
+        );
+      }).join('<span class="form-chain-arrow">→</span>');
+
+      const addButtons = sf.chain.length < SongForm.MAX_CHAIN_LENGTH
+        ? SongForm.SECTION_IDS.filter((id) => sf.sections[id] && sf.sections[id].enabled)
+            .map((id) => `<button type="button" class="form-chain-add" data-chain-add="${id}" title="追加 ${id} 段到播放链末尾">+${id}</button>`)
+            .join('')
+        : '';
+
+      el['song-form-chain'].innerHTML = chips + (addButtons ? ` ${addButtons}` : '');
+
+      el['song-form-chain'].querySelectorAll('[data-chain-focus]').forEach((chip) => {
+        chip.addEventListener('click', (e) => {
+          const delEl = e.target.closest('[data-chain-del]');
+          if (delEl) {
+            e.stopPropagation();
+            const delIdx = Number(delEl.dataset.chainDel);
+            if (state.songForm.chain.length > 1) {
+              state.songForm.chain.splice(delIdx, 1);
+              syncExpandedMainFromSongForm();
+              state.selectedSlot = { section: 'main', barIndex: 0, beatIndex: 0 };
+              syncDSLInputFromTimeline();
+              refreshArrangementAndTimeline();
+            }
+            return;
+          }
+          const cIdx = Number(chip.dataset.chainIdx);
+          const id = chip.dataset.chainFocus;
+          state.songForm.activeSectionId = id;
+          const targetIdx = state.expandedMainSpecs.findIndex((s) => s.chainIndex === cIdx);
+          if (targetIdx >= 0) state.selectedSlot = { section: 'main', barIndex: targetIdx, beatIndex: 0 };
+          syncControlsFromState();
+          renderTimeline();
+        });
+      });
+
+      el['song-form-chain'].querySelectorAll('[data-chain-add]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.chainAdd;
+          if (state.songForm.chain.length < SongForm.MAX_CHAIN_LENGTH) {
+            state.songForm.chain.push(id);
+            syncExpandedMainFromSongForm();
+            syncDSLInputFromTimeline();
+            refreshArrangementAndTimeline();
+          }
+        });
+      });
+    }
+
+    if (el['song-form-preset']) {
+      const detected = SongForm.detectFormPresetId(sf);
+      if (detected !== 'custom') {
+        el['song-form-preset'].value = detected;
+      }
+    }
+  }
+
   function saveCurrentProgression(overwriteExisting) {
     if (!storage) return;
     const activeUserItem = storage.get(state.activePresetId);
@@ -276,12 +431,17 @@
       introBars: state.introBars,
       outroEnabled: state.outroEnabled,
       outroBars: state.outroBars,
+      songForm: SongForm && state.songForm && SongForm.isMultiForm(state.songForm)
+        ? SongForm.cloneSongForm(state.songForm)
+        : null,
       sections: {
         intro: state.sections.intro.map((b) => ({ beats: b.beats.slice() })),
         main: state.sections.main.map((b) => ({ beats: b.beats.slice() })),
         outro: state.sections.outro.map((b) => ({ beats: b.beats.slice() }))
       },
-      dsl: Chords.serializeTrackToDSL(state),
+      dsl: SongForm && state.songForm && SongForm.isMultiForm(state.songForm)
+        ? SongForm.serializeSongFormDSL(state, Chords)
+        : Chords.serializeTrackToDSL(state),
       mixer: engine.getMixerState()
     };
 
@@ -320,6 +480,13 @@
       state.sections.main = resizeBarArray(userSaved.sections.main, Math.max(1, Math.min(MAX_MAIN_BARS, userSaved.sections.main.length || 4)), state.beatsPerBar, 'nc');
       state.sections.outro = resizeBarArray(userSaved.sections.outro, state.outroBars, state.beatsPerBar, 'nc');
 
+      if (SongForm) {
+        state.songForm = userSaved.songForm
+          ? SongForm.normalizeSongForm(userSaved.songForm, state)
+          : SongForm.createDefaultSongForm({ beatsPerBar: state.beatsPerBar, complexity: state.complexity, mainBars: state.sections.main });
+        syncExpandedMainFromSongForm();
+      }
+
       if (userSaved.mixer) {
         for (const inst of ['piano', 'guitar', 'bass', 'drums']) {
           if (userSaved.mixer[inst]) engine.setMixerChannel(inst, userSaved.mixer[inst]);
@@ -350,12 +517,16 @@
     state.outroEnabled = preset.outroEnabled;
     state.outroBars = preset.outroBars;
     state.paletteRoot = preset.songKey.root;
+    state.selectedSlot = { section: 'main', barIndex: 0, beatIndex: 0 };
     dismissPendingTranspose();
 
     // Reset Intro/Outro to drums-only first so preset DSL cleanly defines Main (and optional Intro/Outro)
     state.sections.intro = resizeBarArray([], state.introBars, state.beatsPerBar, 'nc');
     state.sections.outro = resizeBarArray([], state.outroBars, state.beatsPerBar, 'nc');
     state.sections.main = resizeBarArray([], 4, state.beatsPerBar, 'nc');
+    if (SongForm) {
+      state.songForm = SongForm.createDefaultSongForm({ beatsPerBar: state.beatsPerBar, complexity: state.complexity, mainBars: state.sections.main });
+    }
 
     el['dsl-input'].value = preset.dsl;
     applyDSLFromEditor({ silentToast: true, keepEdgeBars: true });
@@ -367,9 +538,13 @@
     el['preset-select'].value = state.activePresetId;
     el['bpm-input'].value = state.bpm;
     el['bpm-range'].value = state.bpm;
-    el['main-bars-val'].textContent = `${state.sections.main.length} 小节`;
-    el['btn-bars-dec'].disabled = state.sections.main.length <= 1;
-    el['btn-bars-inc'].disabled = state.sections.main.length >= MAX_MAIN_BARS;
+    const activeFormSec = getActiveFormSection();
+    const isMulti = Boolean(SongForm && state.songForm && SongForm.isMultiForm(state.songForm));
+    const editableBarCount = activeFormSec ? activeFormSec.bars.length : state.sections.main.length;
+    const activeComp = activeFormSec ? activeFormSec.complexity : state.complexity;
+    el['main-bars-val'].textContent = isMulti ? `${activeFormSec.id} 段 ${editableBarCount} 小节` : `${editableBarCount} 小节`;
+    el['btn-bars-dec'].disabled = editableBarCount <= 1;
+    el['btn-bars-inc'].disabled = editableBarCount >= MAX_MAIN_BARS;
     el['time-sig'].value = String(state.beatsPerBar);
     el['key-root'].value = state.songKey.root;
     el['key-mode'].value = state.songKey.mode;
@@ -396,11 +571,11 @@
 
     const pills = el['complexity-pills'].querySelectorAll('.pill-btn');
     pills.forEach((btn) => {
-      btn.classList.toggle('active', Number(btn.dataset.level) === state.complexity);
+      btn.classList.toggle('active', Number(btn.dataset.level) === activeComp);
     });
 
-    const compMeta = Patterns.COMPLEXITY_LEVELS.find((c) => c.level === state.complexity);
-    el['live-complexity-tag'].textContent = compMeta ? compMeta.name : `Lv.${state.complexity}`;
+    const compMeta = Patterns.COMPLEXITY_LEVELS.find((c) => c.level === activeComp);
+    el['live-complexity-tag'].textContent = compMeta ? compMeta.name : `Lv.${activeComp}`;
 
     // Arm Outro button state
     const canArmOutro = engine.isPlaying() && state.outroEnabled && el['loop-mode'].value === 'loopMain';
@@ -411,9 +586,14 @@
     // Summary badge
     const parts = [];
     if (state.introEnabled) parts.push(`Intro ${state.sections.intro.length}`);
-    parts.push(`Main ${state.sections.main.length}`);
+    if (isMulti) {
+      parts.push(`${SongForm.formatChainSummary(state.songForm)} (${state.sections.main.length}小节)`);
+    } else {
+      parts.push(`Main ${state.sections.main.length}`);
+    }
     if (state.outroEnabled) parts.push(`Outro ${state.sections.outro.length}`);
     el['timeline-summary-badge'].textContent = parts.join(' · ');
+    renderSongFormBar();
   }
 
   function refreshArrangementAndTimeline() {
@@ -666,6 +846,9 @@
         else if (bar.isLoopStart) loopTag = '<span class="stream-loop-tag">A</span>';
         else if (bar.isLoopEnd) loopTag = '<span class="stream-loop-tag">B</span>';
       }
+      const secBadgeHtml = (!options.masked && bar.sectionBadge)
+        ? `<span class="stream-form-badge is-sec-${String(bar.formSectionId || 'A').toLowerCase()}">${escapeHtml(bar.sectionBadge)}</span>`
+        : '';
 
       let bodyHtml;
       if (options.masked) {
@@ -682,7 +865,7 @@
 
       return (
         `<div class="${cls}" data-stream-bar="${bar.barIndex}" role="button" tabindex="0" title="${options.masked ? '盲听小节' : `第 ${bar.barNumber} 小节（Shift+单击或拖拽框选 A–B）`}">` +
-          `<div class="stream-bar-meta"><span class="stream-bar-meta-left"><span>${bar.label}</span>${loopTag}</span><span class="stream-bar-beat-pips">${pipsHtml.join('')}</span></div>` +
+          `<div class="stream-bar-meta"><span class="stream-bar-meta-left"><span>${bar.label}</span>${secBadgeHtml}${loopTag}</span><span class="stream-bar-beat-pips">${pipsHtml.join('')}</span></div>` +
           bodyHtml +
         `</div>`
       );
@@ -977,15 +1160,25 @@
   }
 
   function syncDSLInputFromTimeline() {
-    el['dsl-input'].value = Chords.serializeTrackToDSL(state);
+    el['dsl-input'].value = (SongForm && state.songForm && SongForm.isMultiForm(state.songForm))
+      ? SongForm.serializeSongFormDSL(state, Chords)
+      : Chords.serializeTrackToDSL(state);
   }
 
   function sectionsHaveAnyChords(sections) {
-    return ['intro', 'main', 'outro'].some((sec) => (
+    const basic = ['intro', 'main', 'outro'].some((sec) => (
       (sections[sec] || []).some((bar) => (
         (bar.beats || []).some((tok) => tok && tok !== 'NC' && tok !== 'hold')
       ))
     ));
+    if (basic) return true;
+    if (SongForm && state.songForm) {
+      return SongForm.SECTION_IDS.some((id) => {
+        const s = state.songForm.sections[id];
+        return s && s.enabled && (s.bars || []).some((bar) => (bar.beats || []).some((t) => t && t !== 'NC' && t !== 'hold'));
+      });
+    }
+    return false;
   }
 
   function formatKeyLabel(k) {
@@ -1002,14 +1195,21 @@
   function executeTranspose(fromKey, toKey) {
     const res = Chords.transposeSections(state.sections, fromKey, toKey);
     state.sections = res.sections;
+    let pairs = res.changedPairs;
+    if (SongForm && state.songForm) {
+      const fRes = SongForm.transposeSongForm(state.songForm, fromKey, toKey, Chords);
+      state.songForm = fRes.songForm;
+      syncExpandedMainFromSongForm();
+      if (fRes.changedPairs.length) pairs = fRes.changedPairs;
+    }
     state.paletteRoot = toKey.root;
     dismissPendingTranspose();
     syncDSLInputFromTimeline();
     renderPalette();
     refreshArrangementAndTimeline();
 
-    const preview = res.changedPairs.slice(0, 3).map((p) => `${p.from}→${p.to}`).join(' · ');
-    const extra = res.changedPairs.length > 3 ? ' 等' : '';
+    const preview = pairs.slice(0, 3).map((p) => `${p.from}→${p.to}`).join(' · ');
+    const extra = pairs.length > 3 ? ' 等' : '';
     showToast(`已按级数转调：${formatKeyLabel(fromKey)} → ${formatKeyLabel(toKey)}${preview ? `（${preview}${extra}）` : ''}`);
   }
 
@@ -1057,13 +1257,23 @@
     const options = opts || {};
     dismissPendingTranspose();
     const text = el['dsl-input'].value;
-    const res = Chords.transpileProgression(text, {
-      beatsPerBar: state.beatsPerBar,
-      maxMainBars: MAX_MAIN_BARS,
-      maxEdgeBars: 4,
-      songKey: state.songKey,
-      existingSections: state.sections
-    });
+    const res = (SongForm && typeof SongForm.parseSongFormDSL === 'function')
+      ? SongForm.parseSongFormDSL(text, {
+          beatsPerBar: state.beatsPerBar,
+          maxMainBars: MAX_MAIN_BARS,
+          maxEdgeBars: 4,
+          complexity: state.complexity,
+          songKey: state.songKey,
+          existingSections: state.sections,
+          existingSongForm: state.songForm
+        }, Chords)
+      : Chords.transpileProgression(text, {
+          beatsPerBar: state.beatsPerBar,
+          maxMainBars: MAX_MAIN_BARS,
+          maxEdgeBars: 4,
+          songKey: state.songKey,
+          existingSections: state.sections
+        });
 
     lastDSLIR = res.ir;
 
@@ -1073,21 +1283,29 @@
       return false;
     }
 
-    state.sections.main = resizeBarArray(res.sections.main, Math.min(MAX_MAIN_BARS, Math.max(1, res.mainBars)), state.beatsPerBar, 'nc');
+    if (SongForm && res.isMultiForm && res.songForm) {
+      state.songForm = SongForm.normalizeSongForm(res.songForm, state);
+      syncExpandedMainFromSongForm();
+    } else {
+      const mainResized = resizeBarArray(res.sections.main, Math.min(MAX_MAIN_BARS, Math.max(1, res.mainBars)), state.beatsPerBar, 'nc');
+      state.sections.main = mainResized;
+      if (SongForm) {
+        state.songForm = SongForm.createDefaultSongForm({
+          beatsPerBar: state.beatsPerBar,
+          complexity: state.complexity,
+          mainBars: mainResized
+        });
+        syncExpandedMainFromSongForm();
+      }
+    }
 
     if (res.introTouched) {
       state.introEnabled = true;
       state.introBars = Math.max(1, res.sections.intro.length);
       if (![1, 2, 4].includes(state.introBars)) {
-        state.sections.intro = resizeBarArray(res.sections.intro, state.introBars, state.beatsPerBar, 'nc');
-      } else {
-        state.sections.intro = res.sections.intro;
-      }
-      // Ensure intro-bars select has valid option
-      if (![1, 2, 4].includes(state.introBars)) {
         state.introBars = state.introBars >= 3 ? 4 : 2;
-        state.sections.intro = resizeBarArray(res.sections.intro, state.introBars, state.beatsPerBar, 'nc');
       }
+      state.sections.intro = resizeBarArray(res.sections.intro, state.introBars, state.beatsPerBar, 'nc');
     } else if (!options.keepEdgeBars) {
       state.sections.intro = resizeBarArray(state.sections.intro, state.introBars, state.beatsPerBar, 'nc');
     }
@@ -1105,7 +1323,10 @@
 
     el['dsl-status'].className = 'dsl-status ok';
     const warnText = res.warnings.length ? `（${res.warnings[0]}）` : '';
-    el['dsl-status'].textContent = `已转译：Main ${state.sections.main.length} 小节 ${warnText}`;
+    const summaryLabel = (SongForm && state.songForm && SongForm.isMultiForm(state.songForm))
+      ? `${SongForm.formatChainSummary(state.songForm)}（共 ${state.sections.main.length} 小节）`
+      : `Main ${state.sections.main.length} 小节`;
+    el['dsl-status'].textContent = `已转译：${summaryLabel} ${warnText}`;
 
     refreshArrangementAndTimeline();
     if (!options.silentToast) showToast('和弦进行已转译并同步到时间轴');
@@ -1243,45 +1464,91 @@
     const totalW = seq.length * barW;
     el['timeline-canvas'].style.width = `${totalW}px`;
 
-    const sectionsOrder = [];
-    if (state.introEnabled) sectionsOrder.push({ name: 'intro', label: 'INTRO', bars: state.sections.intro });
-    sectionsOrder.push({ name: 'main', label: `MAIN · ${state.sections.main.length} 小节`, bars: state.sections.main });
-    if (state.outroEnabled) sectionsOrder.push({ name: 'outro', label: 'OUTRO', bars: state.sections.outro });
-
+    const isMulti = Boolean(SongForm && state.songForm && SongForm.isMultiForm(state.songForm) && state.expandedMainSpecs.length);
     const html = [];
 
     // 1. Section Banner Row
     html.push('<div class="tl-row">');
-    sectionsOrder.forEach((sec) => {
-      const w = sec.bars.length * barW;
-      const hasChords = (compiledTimeline.sections[sec.name] || []).some((b) => b.hasChordsInBar);
-      let statusLabel = '';
-      let clearBtn = '';
-      if (sec.name === 'intro' || sec.name === 'outro') {
-        statusLabel = hasChords ? '含和弦伴奏' : '仅架子鼓';
-        if (hasChords) {
-          clearBtn = `<button type="button" class="mini-action-btn" data-clear-section="${sec.name}">清空为仅鼓</button>`;
-        }
-      }
+    if (state.introEnabled) {
+      const w = state.sections.intro.length * barW;
+      const hasChords = (compiledTimeline.sections.intro || []).some((b) => b.hasChordsInBar);
+      const statusLabel = hasChords ? '含和弦伴奏' : '仅架子鼓';
+      const clearBtn = hasChords ? `<button type="button" class="mini-action-btn" data-clear-section="intro">清空为仅鼓</button>` : '';
       html.push(
-        `<div class="section-band ${sec.name}" style="width:${w}px;">` +
-          `<span>${sec.label}</span>` +
-          `<span class="section-band-actions">${statusLabel ? `<span>${statusLabel}</span>` : ''}${clearBtn}</span>` +
+        `<div class="section-band intro" style="width:${w}px;">` +
+          `<span>INTRO</span>` +
+          `<span class="section-band-actions"><span>${statusLabel}</span>${clearBtn}</span>` +
         `</div>`
       );
-    });
+    }
+
+    if (isMulti) {
+      const groups = [];
+      state.expandedMainSpecs.forEach((spec, flatIdx) => {
+        const last = groups[groups.length - 1];
+        if (last && last.chainIndex === spec.chainIndex && last.sectionId === spec.sectionId) {
+          last.count += 1;
+        } else {
+          groups.push({
+            sectionId: spec.sectionId,
+            sectionLabel: spec.sectionLabel,
+            chainIndex: spec.chainIndex,
+            complexity: spec.complexity,
+            startBar: flatIdx,
+            count: 1
+          });
+        }
+      });
+      groups.forEach((g) => {
+        const w = g.count * barW;
+        const isFocused = state.songForm && state.songForm.activeSectionId === g.sectionId;
+        html.push(
+          `<div class="section-band main form-sec-${g.sectionId.toLowerCase()}${isFocused ? ' is-focused-form-sec' : ''}" style="width:${w}px;" data-focus-band="${g.sectionId}" title="点击切换编辑 ${g.sectionLabel}">` +
+            `<span>${escapeHtml(g.sectionLabel)} · ${g.count} 小节</span>` +
+            `<span class="section-band-actions"><span>Lv.${g.complexity}</span></span>` +
+          `</div>`
+        );
+      });
+    } else {
+      const w = state.sections.main.length * barW;
+      html.push(
+        `<div class="section-band main" style="width:${w}px;">` +
+          `<span>MAIN · ${state.sections.main.length} 小节</span>` +
+          `<span class="section-band-actions"></span>` +
+        `</div>`
+      );
+    }
+
+    if (state.outroEnabled) {
+      const w = state.sections.outro.length * barW;
+      const hasChords = (compiledTimeline.sections.outro || []).some((b) => b.hasChordsInBar);
+      const statusLabel = hasChords ? '含和弦伴奏' : '仅架子鼓';
+      const clearBtn = hasChords ? `<button type="button" class="mini-action-btn" data-clear-section="outro">清空为仅鼓</button>` : '';
+      html.push(
+        `<div class="section-band outro" style="width:${w}px;">` +
+          `<span>OUTRO</span>` +
+          `<span class="section-band-actions"><span>${statusLabel}</span>${clearBtn}</span>` +
+        `</div>`
+      );
+    }
     html.push('</div>');
 
     // 2. Bar Ruler Row
     html.push('<div class="tl-row">');
     seq.forEach((item, idx) => {
       const next = seq[idx + 1];
-      const isSectionEnd = !next || next.section !== item.section;
-      const prefix = item.section === 'intro' ? 'I' : (item.section === 'outro' ? 'O' : 'M');
+      const spec = item.section === 'main' && isMulti ? state.expandedMainSpecs[item.barIndex] : null;
+      const nextSpec = next && next.section === 'main' && isMulti ? state.expandedMainSpecs[next.barIndex] : null;
+      const isSectionEnd = !next || next.section !== item.section || (spec && nextSpec && spec.chainIndex !== nextSpec.chainIndex);
+      const rulerLabel = item.section === 'intro'
+        ? `I${item.barIndex + 1}`
+        : (item.section === 'outro'
+          ? `O${item.barIndex + 1}`
+          : (spec ? `${spec.sectionId}${spec.barInSection + 1}` : `M${item.barIndex + 1}`));
       html.push(
         `<div class="bar-ruler-cell${isSectionEnd ? ' section-end' : ''}" ` +
         `style="width:${barW}px;" data-section="${item.section}" data-bar="${item.barIndex}" title="点击跳转播放 / 拖拽和弦替换整小节">` +
-          `<span>${prefix}${item.barIndex + 1}</span>` +
+          `<span>${rulerLabel}</span>` +
           `<span style="opacity:0.45;font-size:10px;">${formatTimeSig(state.beatsPerBar)}</span>` +
         `</div>`
       );
@@ -1388,8 +1655,19 @@
 
   // Assign a chord token to a specific beat or entire bar
   function setChordAtBeat(sectionName, barIndex, beatIndex, rawToken, wholeBar) {
-    const bar = state.sections[sectionName]?.[barIndex];
-    if (!bar) return false;
+    let targetBar = null;
+    let prevBar = null;
+    if (sectionName === 'main') {
+      const target = resolveMainEditTarget(barIndex);
+      if (!target) return false;
+      targetBar = target.bar;
+      prevBar = target.barInSection > 0 ? target.barsArr[target.barInSection - 1] : null;
+      if (state.songForm) state.songForm.activeSectionId = target.sectionId;
+    } else {
+      targetBar = state.sections[sectionName]?.[barIndex];
+      prevBar = barIndex > 0 ? state.sections[sectionName][barIndex - 1] : null;
+    }
+    if (!targetBar) return false;
 
     const parsed = Chords.parseChord(rawToken, state.songKey);
     if (!parsed.valid) {
@@ -1397,22 +1675,27 @@
       return false;
     }
 
+    const chordTok = parsed.tokenSymbol || parsed.symbol;
     if (parsed.type === 'repeat') {
-      if (barIndex > 0) {
-        bar.beats = state.sections[sectionName][barIndex - 1].beats.slice();
+      if (prevBar) {
+        targetBar.beats = prevBar.beats.slice();
       } else {
         showToast('第 1 小节无法使用 % 重复前一小节');
         return false;
       }
     } else if (wholeBar) {
-      const val = parsed.type === 'nc' ? 'NC' : parsed.symbol;
-      bar.beats[0] = val;
+      const val = parsed.type === 'nc' ? 'NC' : chordTok;
+      targetBar.beats[0] = val;
       for (let b = 1; b < state.beatsPerBar; b++) {
-        bar.beats[b] = val === 'NC' ? 'NC' : 'hold';
+        targetBar.beats[b] = val === 'NC' ? 'NC' : 'hold';
       }
     } else {
-      const val = parsed.type === 'nc' ? 'NC' : (parsed.type === 'hold' ? 'hold' : parsed.symbol);
-      bar.beats[beatIndex] = val;
+      const val = parsed.type === 'nc' ? 'NC' : (parsed.type === 'hold' ? 'hold' : chordTok);
+      targetBar.beats[beatIndex] = val;
+    }
+
+    if (sectionName === 'main' && SongForm && state.songForm) {
+      syncExpandedMainFromSongForm();
     }
 
     state.selectedSlot = { section: sectionName, barIndex, beatIndex: wholeBar ? 0 : beatIndex };
@@ -1426,7 +1709,10 @@
 
   function openInlineBeatEditor(slotEl, sectionName, barIndex, beatIndex) {
     if (slotEl.querySelector('.inline-chord-input')) return;
-    const currentTok = state.sections[sectionName][barIndex].beats[beatIndex];
+    const barObj = sectionName === 'main'
+      ? (resolveMainEditTarget(barIndex) || {}).bar
+      : state.sections[sectionName]?.[barIndex];
+    const currentTok = barObj ? barObj.beats[beatIndex] : '';
     const initialVal = (!currentTok || currentTok === 'NC' || currentTok === 'hold') ? '' : currentTok;
 
     const input = document.createElement('input');
@@ -1474,6 +1760,19 @@
 
   function bindTimelineInteractions() {
     const rows = el['timeline-rows'];
+
+    // Click A/B/C form band header to focus that section for bar-count / complexity edits
+    rows.querySelectorAll('[data-focus-band]').forEach((band) => {
+      band.addEventListener('click', () => {
+        if (!state.songForm) return;
+        const id = band.dataset.focusBand;
+        if (state.songForm.sections[id] && state.songForm.sections[id].enabled) {
+          state.songForm.activeSectionId = id;
+          syncControlsFromState();
+          renderTimeline();
+        }
+      });
+    });
 
     // Section quick clear to drums-only
     rows.querySelectorAll('[data-clear-section]').forEach((btn) => {
@@ -1638,8 +1937,16 @@
     };
 
     const beatInt = Math.max(0, Math.min(state.beatsPerBar - 1, Math.floor(pos.beatFloat)));
-    const secCode = pos.section === 'intro' ? 'INTRO' : (pos.section === 'outro' ? 'OUTRO' : 'MAIN');
-    el['live-position-badge'].textContent = `${pos.playing ? 'PLAYING' : 'SELECTED'} · ${secCode} ${pos.barIndex + 1}.${beatInt + 1}`;
+    const spec = (pos.section === 'main' && SongForm && state.songForm && SongForm.isMultiForm(state.songForm))
+      ? state.expandedMainSpecs[pos.barIndex]
+      : null;
+    const secCode = pos.section === 'intro' ? 'INTRO' : (pos.section === 'outro' ? 'OUTRO' : (spec ? `${spec.sectionId}段` : 'MAIN'));
+    const barDisplay = spec ? `${spec.barInSection + 1}.${beatInt + 1}` : `${pos.barIndex + 1}.${beatInt + 1}`;
+    el['live-position-badge'].textContent = `${pos.playing ? 'PLAYING' : 'SELECTED'} · ${secCode} ${barDisplay}`;
+    if (spec && el['live-complexity-tag']) {
+      const compMeta = Patterns.COMPLEXITY_LEVELS.find((c) => c.level === spec.complexity);
+      el['live-complexity-tag'].textContent = compMeta ? compMeta.name : `Lv.${spec.complexity}`;
+    }
 
     // Beat indicator dots
     const dotsHtml = [];
@@ -2004,22 +2311,32 @@
       }
     });
 
-    // Main Bars Stepper (1..16)
+    // Main Bars Stepper (1..16) - edits currently focused A/B/C section
     el['btn-bars-dec'].addEventListener('click', () => {
-      if (state.sections.main.length <= 1) return;
-      state.sections.main = state.sections.main.slice(0, state.sections.main.length - 1);
+      const sec = getActiveFormSection();
+      const targetBars = sec ? sec.bars : state.sections.main;
+      if (targetBars.length <= 1) return;
+      targetBars.pop();
+      if (SongForm && state.songForm) {
+        syncExpandedMainFromSongForm();
+      }
       if (state.selectedSlot.section === 'main' && state.selectedSlot.barIndex >= state.sections.main.length) {
-        state.selectedSlot.barIndex = state.sections.main.length - 1;
+        state.selectedSlot.barIndex = Math.max(0, state.sections.main.length - 1);
       }
       syncDSLInputFromTimeline();
       refreshArrangementAndTimeline();
     });
 
     el['btn-bars-inc'].addEventListener('click', () => {
-      if (state.sections.main.length >= MAX_MAIN_BARS) return;
-      const last = state.sections.main[state.sections.main.length - 1];
+      const sec = getActiveFormSection();
+      const targetBars = sec ? sec.bars : state.sections.main;
+      if (targetBars.length >= MAX_MAIN_BARS) return;
+      const last = targetBars[targetBars.length - 1];
       const nextBar = last ? { beats: last.beats.slice() } : Chords.createEmptyBar(state.beatsPerBar, 'nc');
-      state.sections.main.push(nextBar);
+      targetBars.push(nextBar);
+      if (SongForm && state.songForm) {
+        syncExpandedMainFromSongForm();
+      }
       syncDSLInputFromTimeline();
       refreshArrangementAndTimeline();
     });
@@ -2029,8 +2346,18 @@
       const val = Number(e.target.value);
       state.beatsPerBar = (val === 3 || val === 6) ? val : 4;
       state.sections.intro = resizeBarArray(state.sections.intro, state.introBars, state.beatsPerBar, 'nc');
-      state.sections.main = resizeBarArray(state.sections.main, state.sections.main.length, state.beatsPerBar, 'nc');
       state.sections.outro = resizeBarArray(state.sections.outro, state.outroBars, state.beatsPerBar, 'nc');
+      if (SongForm && state.songForm) {
+        SongForm.SECTION_IDS.forEach((id) => {
+          const sec = state.songForm.sections[id];
+          if (sec && sec.bars.length) {
+            sec.bars = resizeBarArray(sec.bars, sec.bars.length, state.beatsPerBar, 'nc');
+          }
+        });
+        syncExpandedMainFromSongForm();
+      } else {
+        state.sections.main = resizeBarArray(state.sections.main, state.sections.main.length, state.beatsPerBar, 'nc');
+      }
       if (state.selectedSlot.beatIndex >= state.beatsPerBar) state.selectedSlot.beatIndex = 0;
       syncDSLInputFromTimeline();
       refreshArrangementAndTimeline();
@@ -2091,10 +2418,37 @@
 
     el['complexity-pills'].querySelectorAll('.pill-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        state.complexity = Number(btn.dataset.level);
+        const lv = Number(btn.dataset.level);
+        if (SongForm && state.songForm) {
+          const activeSec = getActiveFormSection();
+          if (activeSec) {
+            activeSec.complexity = lv;
+            if (activeSec.id === 'A') state.complexity = lv;
+            if (SongForm.isMultiForm(state.songForm)) {
+              showToast(`${SongForm.SECTION_META[activeSec.id].name} 复杂度已设为 Lv.${lv}`);
+            }
+          }
+          syncExpandedMainFromSongForm();
+        } else {
+          state.complexity = lv;
+        }
+        syncDSLInputFromTimeline();
         refreshArrangementAndTimeline();
       });
     });
+
+    if (el['song-form-preset'] && SongForm) {
+      el['song-form-preset'].addEventListener('change', (e) => {
+        const presetId = e.target.value;
+        state.songForm = SongForm.applyFormPreset(state.songForm, presetId, state, Chords);
+        syncExpandedMainFromSongForm();
+        state.selectedSlot = { section: 'main', barIndex: 0, beatIndex: 0 };
+        syncDSLInputFromTimeline();
+        refreshArrangementAndTimeline();
+        const meta = SongForm.FORM_PRESETS.find((p) => p.id === presetId);
+        showToast(`曲式已切换：${meta ? meta.name : SongForm.formatChainSummary(state.songForm)}`);
+      });
+    }
 
     // Intro / Outro toggles (default drums-only!)
     el['intro-toggle'].addEventListener('change', (e) => {
@@ -2911,8 +3265,14 @@
     dismissPendingTranspose();
 
     state.sections.intro = resizeBarArray(d.transpiled.sections.intro, state.introBars, state.beatsPerBar, 'nc');
-    state.sections.main = resizeBarArray(d.transpiled.sections.main, Math.max(1, Math.min(MAX_MAIN_BARS, d.transpiled.mainBars || 4)), state.beatsPerBar, 'nc');
+    state.sections.main = resizeBarArray(d.transpiled.sections.main, Math.max(1, Math.min(MAX_MAIN_BARS * 8, d.transpiled.mainBars || 4)), state.beatsPerBar, 'nc');
     state.sections.outro = resizeBarArray(d.transpiled.sections.outro, state.outroBars, state.beatsPerBar, 'nc');
+    if (SongForm) {
+      state.songForm = d.songForm
+        ? SongForm.normalizeSongForm(d.songForm, state)
+        : SongForm.createDefaultSongForm({ beatsPerBar: state.beatsPerBar, complexity: state.complexity, mainBars: state.sections.main });
+      syncExpandedMainFromSongForm();
+    }
     if (el['dsl-input']) el['dsl-input'].value = d.dsl;
     if (earSession && state.workspaceMode === 'ear') {
       earSession.syncFromProgression(state);

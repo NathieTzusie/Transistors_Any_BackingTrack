@@ -2,6 +2,13 @@
   'use strict';
 
   const Chords = root.BackingTrack ? root.BackingTrack.Chords : require('./chords.js');
+  function resolveSongForm() {
+    if (root.BackingTrack && root.BackingTrack.SongForm) return root.BackingTrack.SongForm;
+    if (typeof require === 'function') {
+      try { return require('./song-form.js'); } catch (_) { return null; }
+    }
+    return null;
+  }
 
   const GENRES = {
     rock: {
@@ -1476,41 +1483,77 @@
 
     let carryChord = null;
     let prevPianoVoicing = [];
+    const SongForm = resolveSongForm();
 
     for (const secName of ['intro', 'main', 'outro']) {
-      const bars = (state.sections && state.sections[secName]) || [];
+      const hasMultiSpecs = secName === 'main' && SongForm && state.songForm;
+      const specs = hasMultiSpecs
+        ? SongForm.expandMainSpecs(state, Chords)
+        : ((state.sections && state.sections[secName]) || []).map((bar, idx, arr) => ({
+            bar,
+            sectionId: 'A',
+            sectionLabel: 'MAIN',
+            chainIndex: 0,
+            barInSection: idx,
+            totalBarsInSection: arr.length,
+            isFormSectionStart: idx === 0,
+            complexity,
+            isMultiForm: false
+          }));
+
       let prevBarAnticipatedBeat0 = false;
       // Reset carryChord at section boundary unless first beat of bar 1 is 'hold'
       if (secName === 'intro' || secName === 'outro') {
-        const firstTok = bars[0] && bars[0].beats && bars[0].beats[0];
+        const firstTok = specs[0] && specs[0].bar && specs[0].bar.beats && specs[0].bar.beats[0];
         if (!firstTok || firstTok === 'NC' || firstTok === 'hold') {
           carryChord = null;
         }
       }
 
-      for (let i = 0; i < bars.length; i++) {
-        const nextBar = bars[i + 1] || null;
+      for (let i = 0; i < specs.length; i++) {
+        const spec = specs[i];
+        const barData = spec.bar;
+        if (secName === 'main' && spec.isMultiForm && spec.isFormSectionStart && i > 0) {
+          const firstTok = barData && barData.beats && barData.beats[0];
+          if (firstTok !== 'hold') {
+            carryChord = null;
+          }
+        }
+
+        const nextSpec = specs[i + 1] || null;
+        const nextBar = nextSpec ? nextSpec.bar : null;
         let nextBarFirstChord = null;
         if (nextBar && nextBar.beats && nextBar.beats[0] && nextBar.beats[0] !== 'NC' && nextBar.beats[0] !== 'hold') {
           const p = Chords.parseChord(nextBar.beats[0], songKey);
           if (p.valid && p.type === 'chord') nextBarFirstChord = p;
         }
 
-        const barOut = generateBarEvents(bars[i], {
+        const barOut = generateBarEvents(barData, {
           beatsPerBar,
           songKey,
           genre,
           keysVoice,
           swingAmount,
-          complexity,
+          complexity: spec.complexity,
           section: secName,
-          barIndexInSection: i,
-          totalBarsInSection: bars.length,
+          barIndexInSection: spec.barInSection,
+          totalBarsInSection: spec.totalBarsInSection,
           carryChord,
           prevPianoVoicing,
           nextBarFirstChord,
           prevBarAnticipatedBeat0
         });
+
+        if (secName === 'main') {
+          barOut.formSectionId = spec.sectionId;
+          barOut.formSectionLabel = spec.sectionLabel;
+          barOut.chainIndex = spec.chainIndex;
+          barOut.barInSection = spec.barInSection;
+          barOut.totalBarsInSection = spec.totalBarsInSection;
+          barOut.sectionComplexity = spec.complexity;
+          barOut.isFormSectionStart = spec.isFormSectionStart;
+          barOut.isMultiForm = spec.isMultiForm;
+        }
 
         carryChord = barOut.exitChord;
         prevPianoVoicing = barOut.exitPianoVoicing;
