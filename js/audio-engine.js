@@ -953,6 +953,7 @@
       bass:   { volume: 0.84, muted: false, solo: false },
       drums:  { volume: 0.88, muted: false, solo: false }
     };
+    let masterVolume = 0.88;
 
     let metronomeEnabled = false;
     let metronomeSubdivision = 1; // 1 (quarter), 2 (eighth), 3 (triplet), 4 (sixteenth)
@@ -1223,6 +1224,21 @@
         const targetGain = active ? ch.volume : 0;
         buses.channels[name].gain.gain.setTargetAtTime(targetGain, now, 0.015);
       }
+      if (buses.masterGain) {
+        buses.masterGain.gain.setTargetAtTime(masterVolume, now, 0.015);
+      }
+    }
+
+    function setMasterVolume(vol) {
+      const v = Number(vol);
+      if (!Number.isFinite(v)) return masterVolume;
+      masterVolume = Math.max(0, Math.min(1.25, v));
+      applyMixerGains();
+      return masterVolume;
+    }
+
+    function getMasterVolume() {
+      return masterVolume;
     }
 
     function setMixerChannel(name, patch) {
@@ -1761,6 +1777,8 @@
       setMetronomeSubdivision,
       getMetronomeSubdivision,
       setBpm,
+      setMasterVolume,
+      getMasterVolume,
       setMixerChannel,
       getMixerState,
       setSoundMode,

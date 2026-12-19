@@ -6,7 +6,7 @@
   <title>Transistor Backing Studio · 电吉他 Solo 伴奏工作站</title>
   <meta name="description" content="网页版电吉他 Solo 伴奏生成工作站：支持自定义和弦进行转译、拖拽编曲、16小节多轨时间轴、钢琴/民谣吉他/贝斯/架子鼓伴奏与动态指板音阶提示。" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231C1E22'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23E59A3B' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23E05246'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css?v=13" />
+  <link rel="stylesheet" href="css/style.css?v=14" />
 </head>
 <body>
   <div class="studio-shell">
@@ -51,6 +51,13 @@
           <button type="button" class="mode-tab-btn" role="tab" aria-selected="false" data-workspace-mode="ear" title="和弦级数盲听训练 (Alt+4)">盲听练耳</button>
         </nav>
 
+        <div class="ctrl-cluster global-mixer-bar" aria-label="全局伴奏调音台">
+          <span class="ctrl-label">伴奏</span>
+          <input id="global-master-vol" class="range-slider global-master-slider" type="range" min="0" max="125" value="88" aria-label="伴奏总音量" />
+          <span id="global-master-vol-val" class="global-vol-val">88%</span>
+          <button id="btn-toggle-global-mixer" class="btn btn-sm btn-toggle" type="button" aria-expanded="false" aria-controls="global-mixer-drawer" title="展开/收起四轨独立音量与静音/独奏调音台">调音台 ▾</button>
+        </div>
+
         <div class="global-core-params">
           <div class="ctrl-cluster">
             <span class="ctrl-label">BPM</span>
@@ -71,6 +78,61 @@
               跟随转调
             </label>
           </div>
+        </div>
+      </div>
+
+      <div id="global-mixer-drawer" class="global-mixer-drawer hidden" aria-label="四轨独立伴奏调音台">
+        <div class="global-mixer-channels">
+          <div class="gmix-ch">
+            <div class="gmix-ch-head">
+              <span class="gmix-ch-name"><i class="track-dot piano"></i>键盘 Piano</span>
+              <span class="gmix-ch-pct" data-inst-pct="piano">78%</span>
+              <div class="th-ms-group">
+                <button type="button" class="ms-btn mute" data-inst="piano" data-action="mute" title="静音">M</button>
+                <button type="button" class="ms-btn solo" data-inst="piano" data-action="solo" title="独奏">S</button>
+              </div>
+            </div>
+            <input type="range" class="vol-slider gmix-slider" data-inst="piano" min="0" max="100" value="78" aria-label="全局键盘音量" />
+          </div>
+
+          <div class="gmix-ch">
+            <div class="gmix-ch-head">
+              <span class="gmix-ch-name"><i class="track-dot guitar"></i>吉他 Guitar</span>
+              <span class="gmix-ch-pct" data-inst-pct="guitar">85%</span>
+              <div class="th-ms-group">
+                <button type="button" class="ms-btn mute" data-inst="guitar" data-action="mute" title="静音">M</button>
+                <button type="button" class="ms-btn solo" data-inst="guitar" data-action="solo" title="独奏">S</button>
+              </div>
+            </div>
+            <input type="range" class="vol-slider gmix-slider" data-inst="guitar" min="0" max="100" value="85" aria-label="全局吉他音量" />
+          </div>
+
+          <div class="gmix-ch">
+            <div class="gmix-ch-head">
+              <span class="gmix-ch-name"><i class="track-dot bass"></i>贝斯 Bass</span>
+              <span class="gmix-ch-pct" data-inst-pct="bass">84%</span>
+              <div class="th-ms-group">
+                <button type="button" class="ms-btn mute" data-inst="bass" data-action="mute" title="静音">M</button>
+                <button type="button" class="ms-btn solo" data-inst="bass" data-action="solo" title="独奏">S</button>
+              </div>
+            </div>
+            <input type="range" class="vol-slider gmix-slider" data-inst="bass" min="0" max="100" value="84" aria-label="全局贝斯音量" />
+          </div>
+
+          <div class="gmix-ch">
+            <div class="gmix-ch-head">
+              <span class="gmix-ch-name"><i class="track-dot drums"></i>鼓组 Drums</span>
+              <span class="gmix-ch-pct" data-inst-pct="drums">88%</span>
+              <div class="th-ms-group">
+                <button type="button" class="ms-btn mute" data-inst="drums" data-action="mute" title="静音">M</button>
+                <button type="button" class="ms-btn solo" data-inst="drums" data-action="solo" title="独奏">S</button>
+              </div>
+            </div>
+            <input type="range" class="vol-slider gmix-slider" data-inst="drums" min="0" max="100" value="88" aria-label="全局鼓组音量" />
+          </div>
+        </div>
+        <div class="global-mixer-actions">
+          <button id="btn-reset-global-mixer" class="btn btn-sm" type="button" title="重置总音量及各轨为均衡默认音量并取消静音/独奏">重置音量</button>
         </div>
       </div>
 
@@ -674,7 +736,7 @@
   <script src="js/harmony-advisor.js?v=81"></script>
   <script src="js/lead-sheet.js?v=8"></script>
   <script src="js/patterns.js?v=8"></script>
-  <script src="js/audio-engine.js?v=10"></script>
+  <script src="js/audio-engine.js?v=14"></script>
   <script src="js/fretboard.js?v=8"></script>
   <script src="js/storage.js?v=8"></script>
   <script src="js/speed-trainer.js?v=8"></script>
@@ -683,6 +745,6 @@
   <script src="js/midi-export.js?v=8"></script>
   <script src="js/ear-trainer.js?v=8"></script>
   <script src="js/workspace-modes.js?v=8"></script>
-  <script src="js/app.js?v=13"></script>
+  <script src="js/app.js?v=14"></script>
 </body>
 </html>

@@ -94,6 +94,7 @@
       'import-json-input', 'btn-close-save-panel', 'saved-prog-list',
       'btn-play', 'btn-stop', 'loop-mode', 'btn-arm-outro',
       'btn-metronome', 'sound-mode', 'sample-status-badge', 'btn-export-wav', 'bpm-input', 'bpm-range', 'btn-tap-tempo',
+      'global-master-vol', 'global-master-vol-val', 'btn-toggle-global-mixer', 'global-mixer-drawer', 'btn-reset-global-mixer',
       'btn-bars-dec', 'btn-bars-inc', 'main-bars-val', 'time-sig',
       'key-root', 'key-mode', 'auto-transpose-toggle', 'key-transpose-banner',
       'transpose-banner-msg', 'transpose-banner-preview', 'btn-confirm-transpose',
@@ -171,6 +172,10 @@
       const inst = slider.dataset.inst;
       if (mixer[inst]) slider.value = String(Math.round((mixer[inst].volume || 0) * 100));
     });
+    document.querySelectorAll('[data-inst-pct]').forEach((label) => {
+      const inst = label.dataset.instPct;
+      if (mixer[inst]) label.textContent = `${Math.round((mixer[inst].volume || 0) * 100)}%`;
+    });
     document.querySelectorAll('.ms-btn').forEach((btn) => {
       const inst = btn.dataset.inst;
       const action = btn.dataset.action;
@@ -186,6 +191,11 @@
         const isAudible = anySolo ? (ch.solo && !ch.muted) : !ch.muted;
         btn.classList.toggle('active', isAudible);
       });
+    }
+    if (typeof engine.getMasterVolume === 'function') {
+      const pct = Math.round(engine.getMasterVolume() * 100);
+      if (el['global-master-vol']) el['global-master-vol'].value = String(pct);
+      if (el['global-master-vol-val']) el['global-master-vol-val'].textContent = `${pct}%`;
     }
   }
 
@@ -2687,8 +2697,50 @@
       slider.addEventListener('input', (e) => {
         const inst = slider.dataset.inst;
         engine.setMixerChannel(inst, { volume: Number(e.target.value) / 100 });
+        syncMixerUIFromEngine();
       });
     });
+
+    // Global Backing Track Master Volume & Collapsible 4-Track Mixer Drawer
+    if (el['global-master-vol']) {
+      el['global-master-vol'].addEventListener('input', (e) => {
+        const pct = Number(e.target.value);
+        if (typeof engine.setMasterVolume === 'function') {
+          engine.setMasterVolume(pct / 100);
+        }
+        if (el['global-master-vol-val']) el['global-master-vol-val'].textContent = `${Math.round(pct)}%`;
+      });
+      el['global-master-vol'].addEventListener('dblclick', () => {
+        if (typeof engine.setMasterVolume === 'function') {
+          engine.setMasterVolume(0.88);
+        }
+        syncMixerUIFromEngine();
+      });
+    }
+
+    if (el['btn-toggle-global-mixer'] && el['global-mixer-drawer']) {
+      el['btn-toggle-global-mixer'].addEventListener('click', () => {
+        const open = el['global-mixer-drawer'].classList.toggle('hidden') === false;
+        el['btn-toggle-global-mixer'].classList.toggle('active', open);
+        el['btn-toggle-global-mixer'].setAttribute('aria-expanded', open ? 'true' : 'false');
+        el['btn-toggle-global-mixer'].textContent = open ? '调音台 ▴' : '调音台 ▾';
+      });
+    }
+
+    if (el['btn-reset-global-mixer']) {
+      el['btn-reset-global-mixer'].addEventListener('click', () => {
+        if (typeof engine.setMasterVolume === 'function') {
+          engine.setMasterVolume(0.88);
+        }
+        engine.setMixerChannel('piano', { volume: 0.78, muted: false, solo: false });
+        engine.setMixerChannel('guitar', { volume: 0.85, muted: false, solo: false });
+        engine.setMixerChannel('bass', { volume: 0.84, muted: false, solo: false });
+        engine.setMixerChannel('drums', { volume: 0.88, muted: false, solo: false });
+        syncMixerUIFromEngine();
+        renderTimeline();
+        showToast('已重置伴奏总音量与四轨均衡');
+      });
+    }
 
     // Workspace Mode Switch Tabs
     if (el['workspace-mode-tabs']) {
