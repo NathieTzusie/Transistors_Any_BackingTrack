@@ -430,6 +430,96 @@ test('Storage module saves, overwrites, deletes, suggests names, and exports/imp
   assert.equal(badImp.ok, false);
 });
 
+test('WorkspaceModes enforces 4-mode isolation, persists active mode, and builds chord stream models', () => {
+  const WorkspaceModes = require('../js/workspace-modes.js');
+
+  assert.deepEqual(
+    WorkspaceModes.MODES.map((m) => m.id),
+    ['create', 'solo', 'speed', 'ear']
+  );
+
+  // Normalization & persistence with mock storage
+  assert.equal(WorkspaceModes.normalizeMode('solo'), 'solo');
+  assert.equal(WorkspaceModes.normalizeMode('unknown-mode'), 'create');
+
+  const mem = new Map();
+  const mockStore = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, String(v))
+  };
+  assert.equal(WorkspaceModes.loadSavedMode(mockStore), 'create');
+  assert.equal(WorkspaceModes.saveMode('speed', mockStore), 'speed');
+  assert.equal(WorkspaceModes.loadSavedMode(mockStore), 'speed');
+  assert.equal(WorkspaceModes.saveMode('bad', mockStore), 'create');
+  assert.equal(WorkspaceModes.loadSavedMode(mockStore), 'create');
+
+  // Strict subtractive UI visibility isolation
+  for (const mode of ['create', 'solo', 'speed', 'ear']) {
+    const vis = WorkspaceModes.getModeVisibility(mode);
+    const activePanels = [vis.createPanel, vis.soloPanel, vis.speedPanel, vis.earPanel].filter(Boolean);
+    assert.equal(activePanels.length, 1, `Mode ${mode} must show exactly one panel`);
+    assert.equal(vis.dawTimeline, mode === 'create');
+    assert.equal(vis.workbench, mode === 'create');
+    assert.equal(vis.arrangementParams, mode === 'create');
+  }
+
+  // Chord stream model: full bars, split bars, drums-only N.C., active bar/beat, and ear mask
+  const dsl = '| Am | C G | Dm7:3 G7:1 | NC |';
+  const transpiled = Chords.transpileProgression(dsl, {
+    beatsPerBar: 4,
+    maxMainBars: 16,
+    songKey: { root: 'C', mode: 'major' }
+  });
+  assert.equal(transpiled.ok, true);
+  const sampleState = {
+    bpm: 100,
+    beatsPerBar: 4,
+    genre: 'rock',
+    complexity: 2,
+    songKey: { root: 'C', mode: 'major' },
+    introEnabled: false,
+    outroEnabled: false,
+    sections: { intro: [], main: transpiled.sections.main, outro: [] }
+  };
+  const timeline = Patterns.generateTimelineEvents(sampleState);
+
+  const stream = WorkspaceModes.buildChordStreamModel(sampleState, timeline, {
+    activeSection: 'main',
+    activeBarIndex: 1,
+    activeBeatIndex: 2
+  });
+  assert.equal(stream.length, 4);
+  assert.equal(stream[0].displayText, 'Am');
+  assert.equal(stream[0].isSplitBar, false);
+  assert.equal(stream[0].isActiveBar, false);
+
+  assert.equal(stream[1].displayText, 'C · G');
+  assert.equal(stream[1].isSplitBar, true);
+  assert.equal(stream[1].isActiveBar, true);
+  assert.equal(stream[1].activeBeatIndex, 2);
+  assert.deepEqual(
+    stream[1].segments.map((s) => ({ sym: s.symbol, startBeat: s.startBeat, span: s.span })),
+    [
+      { sym: 'C', startBeat: 0, span: 2 },
+      { sym: 'G', startBeat: 2, span: 2 }
+    ]
+  );
+
+  assert.equal(stream[2].displayText, 'Dm7 · G7');
+  assert.deepEqual(
+    stream[2].segments.map((s) => s.span),
+    [3, 1]
+  );
+
+  assert.equal(stream[3].hasChords, false);
+  assert.equal(stream[3].displayText, 'N.C.');
+
+  const maskedStream = WorkspaceModes.buildChordStreamModel(sampleState, timeline, { masked: true });
+  assert.ok(maskedStream.every((b) => b.displayText === '?'));
+  assert.equal(maskedStream[1].unmaskedText, 'C · G');
+});
+
+
 
 
 

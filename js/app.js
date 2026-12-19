@@ -1,12 +1,13 @@
 (function (root) {
   'use strict';
 
-  const { Chords, Patterns, AudioEngine, Fretboard, Storage } = root.BackingTrack;
+  const { Chords, Patterns, AudioEngine, Fretboard, Storage, WorkspaceModes } = root.BackingTrack;
 
   const MAX_MAIN_BARS = 16;
 
   // Application State
   const state = {
+    workspaceMode: WorkspaceModes ? WorkspaceModes.loadSavedMode() : 'create',
     bpm: 108,
     beatsPerBar: 4,
     genre: 'rock',
@@ -25,8 +26,9 @@
     paletteMode: 'root', // 'root' | 'diatonic'
     paletteRoot: 'C',
     scaleMode: 'chord',  // 'chord' | 'pentatonic' | 'blues'
-    fretboardOpen: false,
+    fretboardOpen: true,
     irPreviewOpen: false,
+    earRevealed: false,
     activePresetId: 'rock-am',
     autoTransposeOnKeyChange: false,
     pendingTranspose: null
@@ -37,6 +39,7 @@
   let rafId = null;
   let lastVisualChordKey = '';
   let lastVisualBarKey = '';
+  let lastStreamActiveKey = '';
 
   const engine = AudioEngine.createEngine();
   const storage = Storage ? Storage.createStorage() : null;
@@ -45,6 +48,10 @@
   const el = {};
   function cacheElements() {
     const ids = [
+      'workspace-mode-tabs', 'mode-panel-create', 'mode-panel-solo', 'mode-panel-speed', 'mode-panel-ear',
+      'solo-section-status', 'solo-quick-mixer', 'solo-chord-strip',
+      'speed-live-pos-badge', 'speed-chord-strip', 'speed-live-bpm-val', 'speed-prog-summary', 'btn-speed-metronome',
+      'ear-key-badge', 'btn-ear-play', 'btn-ear-toggle-reveal', 'ear-chord-strip',
       'preset-select', 'btn-open-save-bar', 'save-library-panel', 'save-prog-name',
       'btn-save-new', 'btn-save-overwrite', 'btn-export-json', 'btn-import-json',
       'import-json-input', 'btn-close-save-panel', 'saved-prog-list',
@@ -69,6 +76,7 @@
     ids.forEach((id) => {
       el[id] = document.getElementById(id);
     });
+    el.studioShell = document.querySelector('.studio-shell');
   }
 
   let toastTimer = null;
@@ -112,6 +120,7 @@
 
   function syncMixerUIFromEngine() {
     const mixer = engine.getMixerState();
+    const anySolo = Object.values(mixer).some((m) => m.solo);
     document.querySelectorAll('.vol-slider').forEach((slider) => {
       const inst = slider.dataset.inst;
       if (mixer[inst]) slider.value = String(Math.round((mixer[inst].volume || 0) * 100));
@@ -123,6 +132,15 @@
         btn.classList.toggle('active', Boolean(action === 'mute' ? mixer[inst].muted : mixer[inst].solo));
       }
     });
+    if (el['solo-quick-mixer']) {
+      el['solo-quick-mixer'].querySelectorAll('[data-quick-inst]').forEach((btn) => {
+        const inst = btn.dataset.quickInst;
+        const ch = mixer[inst];
+        if (!ch) return;
+        const isAudible = anySolo ? (ch.solo && !ch.muted) : !ch.muted;
+        btn.classList.toggle('active', isAudible);
+      });
+    }
   }
 
   function renderSavedLibraryUI() {
@@ -349,8 +367,208 @@
     engine.updateArrangement(state);
     syncControlsFromState();
     renderTimeline();
+    renderChordStreams();
+    syncSpeedAndEarPanels();
     updateSoloStageDisplay();
     if (state.irPreviewOpen) renderIRPreview();
+  }
+
+  function syncSpeedAndEarPanels() {
+    if (el['speed-live-bpm-val']) {
+      el['speed-live-bpm-val'].textContent = String(state.bpm);
+    }
+    if (el['btn-speed-metronome'] && el['btn-metronome']) {
+      el['btn-speed-metronome'].classList.toggle('active', el['btn-metronome'].classList.contains('active'));
+    }
+    if (el['speed-prog-summary']) {
+      const genreMeta = Patterns.GENRES[state.genre];
+      const genreLabel = genreMeta ? genreMeta.name : state.genre;
+      el['speed-prog-summary'].textContent = `${formatKeyLabel(state.songKey)} · ${genreLabel} · ${state.sections.main.length} 小节 (${state.beatsPerBar}/4)`;
+    }
+    if (el['ear-key-badge']) {
+      el['ear-key-badge'].textContent = `调性参考：${formatKeyLabel(state.songKey)}`;
+    }
+    if (el['btn-ear-toggle-reveal']) {
+      el['btn-ear-toggle-reveal'].textContent = state.earRevealed ? '隐藏和弦盲听' : '揭晓和弦答案';
+      el['btn-ear-toggle-reveal'].classList.toggle('btn-toggle', true);
+      el['btn-ear-toggle-reveal'].classList.toggle('active', state.earRevealed);
+    }
+    if (el['btn-ear-play']) {
+      el['btn-ear-play'].textContent = engine.isPlaying() ? '⏸ 暂停盲听' : '▶ 播放盲听';
+      el['btn-ear-play'].classList.toggle('is-playing', engine.isPlaying());
+    }
+    if (el.studioShell) {
+      el.studioShell.dataset.workspaceMode = state.workspaceMode;
+      el.studioShell.dataset.earBlind = String(state.workspaceMode === 'ear' && !state.earRevealed);
+    }
+  }
+
+  function setWorkspaceMode(nextMode) {
+    const mode = WorkspaceModes ? WorkspaceModes.normalizeMode(nextMode) : nextMode;
+    const prevMode = state.workspaceMode;
+    state.workspaceMode = mode;
+    if (WorkspaceModes) WorkspaceModes.saveMode(mode);
+
+    // Always mask chords cleanly when switching into Ear Training mode
+    if (mode === 'ear' && prevMode !== 'ear') {
+      state.earRevealed = false;
+    }
+
+    if (el['workspace-mode-tabs']) {
+      el['workspace-mode-tabs'].querySelectorAll('[data-workspace-mode]').forEach((btn) => {
+        const active = btn.dataset.workspaceMode === mode;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', String(active));
+      });
+    }
+
+    const vis = WorkspaceModes
+      ? WorkspaceModes.getModeVisibility(mode)
+      : { createPanel: mode === 'create', soloPanel: mode === 'solo', speedPanel: mode === 'speed', earPanel: mode === 'ear' };
+
+    if (el['mode-panel-create']) el['mode-panel-create'].classList.toggle('hidden', !vis.createPanel);
+    if (el['mode-panel-solo']) el['mode-panel-solo'].classList.toggle('hidden', !vis.soloPanel);
+    if (el['mode-panel-speed']) el['mode-panel-speed'].classList.toggle('hidden', !vis.speedPanel);
+    if (el['mode-panel-ear']) el['mode-panel-ear'].classList.toggle('hidden', !vis.earPanel);
+
+    lastVisualChordKey = '';
+    lastStreamActiveKey = '';
+    const vPos = engine.isPlaying() ? engine.getVisualPosition() : null;
+    syncSpeedAndEarPanels();
+    renderChordStreams(vPos);
+    updateSoloStageDisplay(vPos);
+  }
+
+  function renderStreamCardsMarkup(model, opts) {
+    const options = opts || {};
+    const beatsPerBar = state.beatsPerBar || 4;
+    return model.map((bar) => {
+      const isSelected = state.selectedSlot.section === 'main' && state.selectedSlot.barIndex === bar.barIndex;
+      const cls = [
+        'stream-bar-card',
+        bar.isActiveBar ? 'is-active' : '',
+        isSelected ? 'is-selected' : ''
+      ].filter(Boolean).join(' ');
+
+      const pipsHtml = [];
+      for (let b = 0; b < beatsPerBar; b++) {
+        pipsHtml.push(`<span class="stream-beat-pip${bar.isActiveBar && b === bar.activeBeatIndex ? ' active' : ''}" data-pip-beat="${b}"></span>`);
+      }
+
+      let bodyHtml;
+      if (options.masked) {
+        bodyHtml = `<div class="stream-bar-chord is-masked">?</div>`;
+      } else if (bar.isSplitBar && bar.segments.length > 1) {
+        const segsHtml = bar.segments.map((seg) => {
+          const isSegActive = bar.isActiveBar && bar.activeBeatIndex >= seg.startBeat && bar.activeBeatIndex < seg.startBeat + seg.span;
+          return `<span class="stream-seg${seg.isChord ? '' : ' is-nc'}${isSegActive ? ' is-active-seg' : ''}" style="flex:${seg.span};" data-seg-start="${seg.startBeat}" data-seg-end="${seg.startBeat + seg.span}">${escapeHtml(seg.symbol)}</span>`;
+        }).join('');
+        bodyHtml = `<div class="stream-bar-chord stream-bar-segments">${segsHtml}</div>`;
+      } else {
+        bodyHtml = `<div class="stream-bar-chord${bar.hasChords ? '' : ' is-nc'}">${escapeHtml(bar.displayText)}</div>`;
+      }
+
+      return (
+        `<div class="${cls}" data-stream-bar="${bar.barIndex}" role="button" tabindex="0" title="${options.masked ? '盲听小节' : `第 ${bar.barNumber} 小节`}">` +
+          `<div class="stream-bar-meta"><span>${bar.label}</span><span class="stream-bar-beat-pips">${pipsHtml.join('')}</span></div>` +
+          bodyHtml +
+        `</div>`
+      );
+    }).join('');
+  }
+
+  function bindStreamCardEvents(container, interactive) {
+    if (!container || !interactive) return;
+    container.querySelectorAll('[data-stream-bar]').forEach((card) => {
+      const barIdx = Number(card.dataset.streamBar);
+      card.addEventListener('click', () => {
+        state.selectedSlot = { section: 'main', barIndex: barIdx, beatIndex: 0 };
+        if (engine.isPlaying()) {
+          engine.play('main', barIdx);
+          updatePlayButtonUI();
+        } else {
+          renderChordStreams();
+          updateSoloStageDisplay();
+        }
+      });
+      card.addEventListener('dblclick', () => {
+        state.selectedSlot = { section: 'main', barIndex: barIdx, beatIndex: 0 };
+        engine.play('main', barIdx);
+        updatePlayButtonUI();
+      });
+    });
+  }
+
+  function renderChordStreams(visualPos) {
+    if (!WorkspaceModes || !compiledTimeline) return;
+    const pos = visualPos || (engine.isPlaying()
+      ? engine.getVisualPosition()
+      : { playing: false, section: state.selectedSlot.section, barIndex: state.selectedSlot.barIndex, beatFloat: state.selectedSlot.beatIndex });
+    const beatInt = Math.max(0, Math.min(state.beatsPerBar - 1, Math.floor(pos.beatFloat || 0)));
+
+    const activeOpts = {
+      activeSection: pos.playing ? pos.section : null,
+      activeBarIndex: pos.playing ? pos.barIndex : -1,
+      activeBeatIndex: pos.playing ? beatInt : -1
+    };
+
+    if (el['solo-chord-strip']) {
+      const soloModel = WorkspaceModes.buildChordStreamModel(state, compiledTimeline, activeOpts);
+      el['solo-chord-strip'].innerHTML = renderStreamCardsMarkup(soloModel, { masked: false });
+      bindStreamCardEvents(el['solo-chord-strip'], true);
+    }
+
+    if (el['speed-chord-strip']) {
+      const speedModel = WorkspaceModes.buildChordStreamModel(state, compiledTimeline, activeOpts);
+      el['speed-chord-strip'].innerHTML = renderStreamCardsMarkup(speedModel, { masked: false });
+      bindStreamCardEvents(el['speed-chord-strip'], true);
+    }
+
+    if (el['ear-chord-strip']) {
+      const earModel = WorkspaceModes.buildChordStreamModel(state, compiledTimeline, Object.assign({}, activeOpts, { masked: !state.earRevealed }));
+      el['ear-chord-strip'].innerHTML = renderStreamCardsMarkup(earModel, { masked: !state.earRevealed });
+    }
+
+    updateStreamPositionBadges(pos, beatInt);
+  }
+
+  function updateStreamPositionBadges(pos, beatInt) {
+    const secLabel = pos.section === 'intro' ? 'INTRO' : (pos.section === 'outro' ? 'OUTRO' : 'MAIN');
+    if (el['solo-section-status']) {
+      el['solo-section-status'].textContent = pos.playing
+        ? `${secLabel} · M${pos.barIndex + 1}.${beatInt + 1} / 共 ${state.sections.main.length} 主小节`
+        : `MAIN · ${state.sections.main.length} 小节`;
+    }
+    if (el['speed-live-pos-badge']) {
+      el['speed-live-pos-badge'].textContent = `${pos.playing ? 'PLAYING' : 'READY'} · ${secLabel} M${pos.barIndex + 1}.${beatInt + 1}`;
+    }
+  }
+
+  function updateStreamHighlights(pos) {
+    const beatInt = Math.max(0, Math.min(state.beatsPerBar - 1, Math.floor(pos.beatFloat || 0)));
+    updateStreamPositionBadges(pos, beatInt);
+
+    const streamKey = `${pos.playing ? 1 : 0}:${pos.section}:${pos.barIndex}:${beatInt}`;
+    if (streamKey === lastStreamActiveKey) return;
+    lastStreamActiveKey = streamKey;
+
+    const containers = [el['solo-chord-strip'], el['speed-chord-strip'], el['ear-chord-strip']];
+    containers.forEach((container) => {
+      if (!container) return;
+      container.querySelectorAll('[data-stream-bar]').forEach((card) => {
+        const bIdx = Number(card.dataset.streamBar);
+        const isActive = pos.playing && pos.section === 'main' && bIdx === pos.barIndex;
+        card.classList.toggle('is-active', isActive);
+        card.querySelectorAll('[data-pip-beat]').forEach((pip) => {
+          pip.classList.toggle('active', isActive && Number(pip.dataset.pipBeat) === beatInt);
+        });
+        card.querySelectorAll('[data-seg-start]').forEach((seg) => {
+          const s = Number(seg.dataset.segStart);
+          const e = Number(seg.dataset.segEnd);
+          seg.classList.toggle('is-active-seg', isActive && beatInt >= s && beatInt < e);
+        });
+      });
+    });
   }
 
   function syncDSLInputFromTimeline() {
@@ -1074,19 +1292,22 @@
         el['timeline-playhead'].style.left = `${xPx.toFixed(1)}px`;
         el['timeline-playhead'].classList.add('visible');
 
-        // Keep playhead comfortably scrolled in view when crossing bars
+        // Keep playhead comfortably scrolled in view when crossing bars in Create mode
         const barKey = `${pos.section}:${pos.barIndex}`;
         if (barKey !== lastVisualBarKey) {
           lastVisualBarKey = barKey;
           const vp = el['timeline-viewport'];
-          if (xPx < vp.scrollLeft + 20 || xPx > vp.scrollLeft + vp.clientWidth - barW) {
-            vp.scrollTo({ left: Math.max(0, xPx - 80), behavior: 'smooth' });
+          if (state.workspaceMode === 'create' && vp && vp.clientWidth > 0) {
+            if (xPx < vp.scrollLeft + 20 || xPx > vp.scrollLeft + vp.clientWidth - barW) {
+              vp.scrollTo({ left: Math.max(0, xPx - 80), behavior: 'smooth' });
+            }
           }
           el['timeline-rows'].querySelectorAll('.chord-bar-cell.is-active-bar').forEach((c) => c.classList.remove('is-active-bar'));
           const activeCell = el['timeline-rows'].querySelector(`.chord-bar-cell[data-section="${pos.section}"][data-bar="${pos.barIndex}"]`);
           if (activeCell) activeCell.classList.add('is-active-bar');
         }
       }
+      updateStreamHighlights(pos);
       updateSoloStageDisplay(pos);
     }
 
@@ -1098,12 +1319,20 @@
     el['btn-play'].classList.toggle('is-playing', playing);
     el['btn-play'].textContent = playing ? '⏸ 暂停' : '▶ 播放';
     syncControlsFromState();
+    syncSpeedAndEarPanels();
 
     if (playing && !rafId) {
       rafId = requestAnimationFrame(updatePlayheadAndStageLoop);
     } else if (!playing) {
       el['timeline-playhead'].classList.remove('visible');
       el['timeline-rows']?.querySelectorAll('.chord-bar-cell.is-active-bar').forEach((c) => c.classList.remove('is-active-bar'));
+      lastStreamActiveKey = '';
+      updateStreamHighlights({
+        playing: false,
+        section: state.selectedSlot.section,
+        barIndex: state.selectedSlot.barIndex,
+        beatFloat: state.selectedSlot.beatIndex
+      });
       updateSoloStageDisplay();
     }
   }
@@ -1235,6 +1464,7 @@
       const next = !el['btn-metronome'].classList.contains('active');
       el['btn-metronome'].classList.toggle('active', next);
       engine.setMetronome(next);
+      syncSpeedAndEarPanels();
     });
 
     el['btn-export-wav'].addEventListener('click', async () => {
@@ -1267,6 +1497,7 @@
       el['bpm-input'].value = clamped;
       el['bpm-range'].value = clamped;
       engine.updateArrangement(state);
+      syncSpeedAndEarPanels();
     };
     el['bpm-input'].addEventListener('change', (e) => setBpm(e.target.value));
     el['bpm-range'].addEventListener('input', (e) => setBpm(e.target.value));
@@ -1411,12 +1642,11 @@
         if (action === 'mute') {
           const next = !mixer[inst].muted;
           engine.setMixerChannel(inst, { muted: next });
-          btn.classList.toggle('active', next);
         } else {
           const next = !mixer[inst].solo;
           engine.setMixerChannel(inst, { solo: next });
-          btn.classList.toggle('active', next);
         }
+        syncMixerUIFromEngine();
         renderTimeline();
       });
     });
@@ -1427,6 +1657,56 @@
         engine.setMixerChannel(inst, { volume: Number(e.target.value) / 100 });
       });
     });
+
+    // Workspace Mode Switch Tabs
+    if (el['workspace-mode-tabs']) {
+      el['workspace-mode-tabs'].querySelectorAll('[data-workspace-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          setWorkspaceMode(btn.dataset.workspaceMode);
+        });
+      });
+    }
+
+    // Solo Mode Quick Backing Track Mute/Unmute Pills
+    if (el['solo-quick-mixer']) {
+      el['solo-quick-mixer'].querySelectorAll('[data-quick-inst]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const inst = btn.dataset.quickInst;
+          const mixer = engine.getMixerState();
+          if (!mixer[inst]) return;
+          engine.setMixerChannel(inst, { muted: !mixer[inst].muted });
+          syncMixerUIFromEngine();
+          renderTimeline();
+        });
+      });
+    }
+
+    // Speed Drill Mode Quick BPM Step Controls & Metronome Sync
+    document.querySelectorAll('[data-bpm-delta]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const delta = Number(btn.dataset.bpmDelta) || 0;
+        setBpm(state.bpm + delta);
+      });
+    });
+    if (el['btn-speed-metronome']) {
+      el['btn-speed-metronome'].addEventListener('click', () => {
+        if (el['btn-metronome']) el['btn-metronome'].click();
+      });
+    }
+
+    // Ear Training Mode Controls
+    if (el['btn-ear-play']) {
+      el['btn-ear-play'].addEventListener('click', () => {
+        if (el['btn-play']) el['btn-play'].click();
+      });
+    }
+    if (el['btn-ear-toggle-reveal']) {
+      el['btn-ear-toggle-reveal'].addEventListener('click', () => {
+        state.earRevealed = !state.earRevealed;
+        syncSpeedAndEarPanels();
+        renderChordStreams();
+      });
+    }
 
     // Palette Mode Switch
     el['palette-mode-switch'].querySelectorAll('.seg-btn').forEach((btn) => {
@@ -1461,16 +1741,25 @@
 
     // Global Keyboard Shortcuts
     document.addEventListener('keydown', (e) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const modeByKey = { '1': 'create', '2': 'solo', '3': 'speed', '4': 'ear' };
+        if (modeByKey[e.key]) {
+          e.preventDefault();
+          setWorkspaceMode(modeByKey[e.key]);
+          return;
+        }
+      }
+
       const tag = document.activeElement && document.activeElement.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
       if (e.code === 'Space') {
         e.preventDefault();
         el['btn-play'].click();
-      } else if (e.key === 'Backspace' || e.key === 'Delete') {
+      } else if (state.workspaceMode === 'create' && (e.key === 'Backspace' || e.key === 'Delete')) {
         const sel = state.selectedSlot;
         setChordAtBeat(sel.section, sel.barIndex, sel.beatIndex, 'NC', false);
-      } else if (e.key === 'Enter') {
+      } else if (state.workspaceMode === 'create' && e.key === 'Enter') {
         const sel = state.selectedSlot;
         const slotEl = el['timeline-rows'].querySelector(
           `.beat-slot[data-section="${sel.section}"][data-bar="${sel.barIndex}"][data-beat="${sel.beatIndex}"]`
@@ -1531,7 +1820,8 @@
     bindGlobalControls();
     loadPreset('rock-am');
     renderPalette();
-    updateSoloStageDisplay();
+    syncMixerUIFromEngine();
+    setWorkspaceMode(state.workspaceMode);
     engine.preloadSamples();
   }
 

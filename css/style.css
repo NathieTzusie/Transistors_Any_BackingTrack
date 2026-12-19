@@ -1525,9 +1525,349 @@ button {
   transform: translateY(0);
 }
 
+/* Four-Mode Subtractive Workspace */
+.mode-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.mode-panel.hidden {
+  display: none !important;
+}
+
+.workspace-nav-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.workspace-mode-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+
+.mode-tab-btn {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  white-space: nowrap;
+}
+
+.mode-tab-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.mode-tab-btn.active {
+  background: var(--amber);
+  color: var(--amber-text);
+  border-color: #F0AC55;
+}
+
+.global-core-params {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.create-param-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 10px 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+/* Solo, Speed & Ear Shared Stream Panels */
+.solo-stream-panel,
+.speed-stream-panel,
+.speed-dashboard-card,
+.ear-stage-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.solo-stream-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
+.solo-stream-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
+.quick-mix-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.quick-mix-pill {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-inset);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.quick-mix-pill:hover {
+  border-color: rgba(255, 255, 255, 0.3);
+  color: var(--text-primary);
+}
+
+.quick-mix-pill.active {
+  background: var(--teal-dim);
+  border-color: rgba(62, 168, 156, 0.5);
+  color: #8FE0D6;
+}
+
+/* 1m-Readable Chord Stream Grid */
+.chord-stream-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.stream-bar-card {
+  background: var(--bg-inset);
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  min-height: 78px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.1s ease, background-color 0.1s ease;
+  min-width: 0;
+}
+
+.stream-bar-card:hover {
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.stream-bar-card.is-selected:not(.is-active) {
+  border-color: rgba(229, 154, 59, 0.48);
+}
+
+.stream-bar-card.is-active {
+  border-color: var(--amber);
+  background: rgba(229, 154, 59, 0.14);
+}
+
+.stream-bar-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.stream-bar-beat-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.stream-beat-pip {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #2C3038;
+}
+
+.stream-bar-card.is-active .stream-beat-pip.active {
+  background: var(--amber);
+}
+
+.stream-bar-chord {
+  font-family: var(--font-mono);
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--text-primary);
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chord-stream-grid.solo-large .stream-bar-chord {
+  font-size: 26px;
+}
+
+.chord-stream-grid.compact .stream-bar-card {
+  min-height: 64px;
+  padding: 8px 11px;
+}
+
+.chord-stream-grid.compact .stream-bar-chord {
+  font-size: 19px;
+}
+
+.stream-bar-card.is-active .stream-bar-chord,
+.stream-bar-card.is-active .stream-seg.is-active-seg {
+  color: var(--amber);
+}
+
+.stream-bar-segments {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.stream-seg {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-left: 6px;
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.stream-seg:first-child {
+  padding-left: 0;
+  border-left: none;
+}
+
+.stream-seg.is-nc {
+  color: var(--text-muted);
+  font-size: 0.72em;
+  font-weight: 600;
+}
+
+.chord-stream-grid.ear-masked .stream-bar-chord.is-masked {
+  color: var(--text-muted);
+  font-size: 28px;
+  text-align: center;
+}
+
+.chord-stream-grid.ear-masked .stream-bar-card.is-active .stream-bar-chord.is-masked {
+  color: var(--amber);
+}
+
+/* Hide preset titles in Ear Blind Mode to avoid spoiling chord names */
+.studio-shell[data-ear-blind="true"] #preset-select {
+  color: transparent;
+  text-shadow: 0 0 7px rgba(242, 239, 233, 0.48);
+}
+
+.studio-shell[data-ear-blind="true"] #preset-select:focus {
+  color: var(--text-primary);
+  text-shadow: none;
+}
+
+/* Speed Drill Dashboard */
+.speed-dashboard-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 24px 36px;
+  padding: 20px 24px;
+}
+
+.speed-hero-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.speed-bpm-hero {
+  font-family: var(--font-mono);
+  font-size: 56px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--amber);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+
+.speed-delta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.speed-summary-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 24px;
+  border-left: 1px solid var(--border-subtle);
+}
+
+.speed-summary-text {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
 @media (max-width: 1020px) {
   .workbench-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 820px) {
+  .chord-stream-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .speed-dashboard-card {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+  .speed-summary-col {
+    padding-left: 0;
+    padding-top: 14px;
+    border-left: none;
+    border-top: 1px solid var(--border-subtle);
   }
 }
 

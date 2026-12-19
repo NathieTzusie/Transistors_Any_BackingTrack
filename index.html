@@ -43,14 +43,69 @@
         </div>
       </div>
 
-      <div class="param-strip">
-        <div class="ctrl-cluster">
-          <span class="ctrl-label">BPM</span>
-          <input id="bpm-input" class="lcd-num" type="number" min="40" max="240" value="108" aria-label="BPM 数值" />
-          <input id="bpm-range" class="range-slider" type="range" min="40" max="240" value="108" aria-label="BPM 滑块" />
-          <button id="btn-tap-tempo" class="btn btn-sm" type="button">Tap</button>
-        </div>
+      <div class="workspace-nav-row">
+        <nav id="workspace-mode-tabs" class="workspace-mode-tabs" role="tablist" aria-label="工作区模式切换">
+          <button type="button" class="mode-tab-btn active" role="tab" aria-selected="true" data-workspace-mode="create" title="多轨编排与和弦转译 (Alt+1)">创作编曲</button>
+          <button type="button" class="mode-tab-btn" role="tab" aria-selected="false" data-workspace-mode="solo" title="大谱视奏与指板 (Alt+2)">Solo 即兴</button>
+          <button type="button" class="mode-tab-btn" role="tab" aria-selected="false" data-workspace-mode="speed" title="循环递增提速训练 (Alt+3)">弹速训练</button>
+          <button type="button" class="mode-tab-btn" role="tab" aria-selected="false" data-workspace-mode="ear" title="和弦级数盲听训练 (Alt+4)">盲听练耳</button>
+        </nav>
 
+        <div class="global-core-params">
+          <div class="ctrl-cluster">
+            <span class="ctrl-label">BPM</span>
+            <input id="bpm-input" class="lcd-num" type="number" min="40" max="240" value="108" aria-label="BPM 数值" />
+            <input id="bpm-range" class="range-slider" type="range" min="40" max="240" value="108" aria-label="BPM 滑块" />
+            <button id="btn-tap-tempo" class="btn btn-sm" type="button">Tap</button>
+          </div>
+
+          <div class="ctrl-cluster">
+            <span class="ctrl-label">调性</span>
+            <select id="key-root" class="select-ctrl" aria-label="曲目根音"></select>
+            <select id="key-mode" class="select-ctrl" aria-label="大小调">
+              <option value="minor">小调 (Minor)</option>
+              <option value="major">大调 (Major)</option>
+            </select>
+            <label class="switch-label key-transpose-toggle" title="勾选后切换调性自动按级数转换和弦；取消勾选则切换调性时弹出询问提示">
+              <input id="auto-transpose-toggle" type="checkbox" />
+              跟随转调
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div id="key-transpose-banner" class="transpose-banner hidden" role="status" aria-live="polite">
+        <div class="transpose-banner-text">
+          <span id="transpose-banner-msg"></span>
+          <span id="transpose-banner-preview" class="transpose-preview"></span>
+        </div>
+        <div class="transpose-banner-actions">
+          <button id="btn-confirm-transpose" class="btn btn-primary btn-sm" type="button">按级数转换和弦</button>
+          <button id="btn-confirm-transpose-auto" class="btn btn-sm" type="button">转换并开启自动跟随</button>
+          <button id="btn-cancel-transpose" class="btn btn-sm" type="button">仅改调性（保留原和弦）</button>
+        </div>
+      </div>
+
+      <div id="save-library-panel" class="save-panel hidden" aria-label="保存与管理我的和弦进行">
+        <div class="save-panel-form">
+          <span class="ctrl-label">保存当前和弦进行</span>
+          <input id="save-prog-name" class="text-ctrl" type="text" maxlength="60" placeholder="输入名称，例如：我的 A 小调即兴" aria-label="伴奏名称" />
+          <button id="btn-save-new" class="btn btn-primary btn-sm" type="button">保存为新伴奏</button>
+          <button id="btn-save-overwrite" class="btn btn-sm hidden" type="button">覆盖更新当前</button>
+          <div class="save-panel-right">
+            <button id="btn-export-json" class="btn btn-sm" type="button" title="导出全部已保存进行为 JSON 备份">导出 JSON</button>
+            <button id="btn-import-json" class="btn btn-sm" type="button" title="从 JSON 文件导入和弦进行">导入 JSON</button>
+            <input id="import-json-input" type="file" accept=".json,application/json" style="display:none;" />
+            <button id="btn-close-save-panel" class="btn btn-sm" type="button">收起</button>
+          </div>
+        </div>
+        <div id="saved-prog-list" class="saved-prog-list"></div>
+      </div>
+    </header>
+
+    <!-- Mode 1: Create / Arrangement -->
+    <main id="mode-panel-create" class="mode-panel" data-mode-panel="create" aria-label="创作编曲工作区">
+      <section class="create-param-strip" aria-label="编曲参数设置">
         <div class="ctrl-cluster">
           <span class="ctrl-label">长度(≤16)</span>
           <div class="stepper-group">
@@ -62,19 +117,6 @@
             <option value="4">4/4</option>
             <option value="3">3/4</option>
           </select>
-        </div>
-
-        <div class="ctrl-cluster">
-          <span class="ctrl-label">调性</span>
-          <select id="key-root" class="select-ctrl" aria-label="曲目根音"></select>
-          <select id="key-mode" class="select-ctrl" aria-label="大小调">
-            <option value="minor">小调 (Minor)</option>
-            <option value="major">大调 (Major)</option>
-          </select>
-          <label class="switch-label key-transpose-toggle" title="勾选后切换调性自动按级数转换和弦；取消勾选则切换调性时弹出询问提示">
-            <input id="auto-transpose-toggle" type="checkbox" />
-            跟随转调
-          </label>
         </div>
 
         <div class="ctrl-cluster">
@@ -122,223 +164,277 @@
             <option value="4">4 小节</option>
           </select>
         </div>
-      </div>
+      </section>
 
-      <div id="key-transpose-banner" class="transpose-banner hidden" role="status" aria-live="polite">
-        <div class="transpose-banner-text">
-          <span id="transpose-banner-msg"></span>
-          <span id="transpose-banner-preview" class="transpose-preview"></span>
-        </div>
-        <div class="transpose-banner-actions">
-          <button id="btn-confirm-transpose" class="btn btn-primary btn-sm" type="button">按级数转换和弦</button>
-          <button id="btn-confirm-transpose-auto" class="btn btn-sm" type="button">转换并开启自动跟随</button>
-          <button id="btn-cancel-transpose" class="btn btn-sm" type="button">仅改调性（保留原和弦）</button>
-        </div>
-      </div>
-
-      <div id="save-library-panel" class="save-panel hidden" aria-label="保存与管理我的和弦进行">
-        <div class="save-panel-form">
-          <span class="ctrl-label">保存当前和弦进行</span>
-          <input id="save-prog-name" class="text-ctrl" type="text" maxlength="60" placeholder="输入名称，例如：我的 A 小调即兴" aria-label="伴奏名称" />
-          <button id="btn-save-new" class="btn btn-primary btn-sm" type="button">保存为新伴奏</button>
-          <button id="btn-save-overwrite" class="btn btn-sm hidden" type="button">覆盖更新当前</button>
-          <div class="save-panel-right">
-            <button id="btn-export-json" class="btn btn-sm" type="button" title="导出全部已保存进行为 JSON 备份">导出 JSON</button>
-            <button id="btn-import-json" class="btn btn-sm" type="button" title="从 JSON 文件导入和弦进行">导入 JSON</button>
-            <input id="import-json-input" type="file" accept=".json,application/json" style="display:none;" />
-            <button id="btn-close-save-panel" class="btn btn-sm" type="button">收起</button>
+      <!-- GarageBand Style Multi-Track Timeline -->
+      <section class="daw-workspace" aria-label="多轨伴奏编排时间轴">
+        <div class="daw-header-bar">
+          <div class="daw-title">
+            <span>多轨时间轴 · GarageBand 视图</span>
+            <span id="timeline-summary-badge" class="daw-hint">Intro 2 · Main 8 · Outro 2</span>
+          </div>
+          <div class="daw-hint">
+            拖拽下方和弦到任意小节/节拍 · 双击节拍直接输入和弦 · Intro/Outro 默认仅鼓演奏
           </div>
         </div>
-        <div id="saved-prog-list" class="saved-prog-list"></div>
-      </div>
-    </header>
 
-    <!-- Live Electric Guitar Solo Stage -->
-    <section class="solo-stage" aria-label="电吉他 Solo 实时提示区">
-      <div class="solo-stage-top">
-        <div class="now-playing-card">
-          <div class="chord-readout-box">
-            <div class="chord-readout-meta">
-              <span id="live-position-badge">READY · M1.1</span>
-              <span id="live-complexity-tag">Lv.3 律动</span>
+        <div class="daw-scroll-frame">
+          <aside class="track-headers-col" aria-label="轨道控制区">
+            <div class="th-section-spacer">段落结构</div>
+            <div class="th-ruler-spacer">小节标尺</div>
+            <div class="th-chord-row">
+              <span class="th-chord-title">和弦轨道 (Chords)</span>
+              <span class="th-chord-sub">按小节 / 节拍精准定位</span>
             </div>
-            <div id="live-chord-symbol" class="live-chord-symbol">Am</div>
-            <div id="live-beat-dots" class="beat-dots-row"></div>
-          </div>
 
-          <div class="next-chord-box">
-            <span class="next-chord-label">下一个和弦</span>
-            <span id="next-chord-symbol" class="next-chord-val">F</span>
+            <div class="th-inst-row" data-track="piano">
+              <div class="th-inst-top">
+                <span class="th-inst-name"><i class="track-dot piano"></i>钢琴 Piano <i id="led-piano" class="activity-led"></i></span>
+                <div class="th-ms-group">
+                  <button type="button" class="ms-btn mute" data-inst="piano" data-action="mute" title="静音">M</button>
+                  <button type="button" class="ms-btn solo" data-inst="piano" data-action="solo" title="独奏">S</button>
+                </div>
+              </div>
+              <div class="th-inst-bottom">
+                <input type="range" class="vol-slider" data-inst="piano" min="0" max="100" value="78" aria-label="钢琴音量" />
+              </div>
+            </div>
+
+            <div class="th-inst-row" data-track="guitar">
+              <div class="th-inst-top">
+                <span class="th-inst-name"><i class="track-dot guitar"></i>民谣吉他 Acoustic <i id="led-guitar" class="activity-led"></i></span>
+                <div class="th-ms-group">
+                  <button type="button" class="ms-btn mute" data-inst="guitar" data-action="mute" title="静音">M</button>
+                  <button type="button" class="ms-btn solo" data-inst="guitar" data-action="solo" title="独奏">S</button>
+                </div>
+              </div>
+              <div class="th-inst-bottom">
+                <input type="range" class="vol-slider" data-inst="guitar" min="0" max="100" value="85" aria-label="民谣吉他音量" />
+              </div>
+            </div>
+
+            <div class="th-inst-row" data-track="bass">
+              <div class="th-inst-top">
+                <span class="th-inst-name"><i class="track-dot bass"></i>贝斯 Bass <i id="led-bass" class="activity-led"></i></span>
+                <div class="th-ms-group">
+                  <button type="button" class="ms-btn mute" data-inst="bass" data-action="mute" title="静音">M</button>
+                  <button type="button" class="ms-btn solo" data-inst="bass" data-action="solo" title="独奏">S</button>
+                </div>
+              </div>
+              <div class="th-inst-bottom">
+                <input type="range" class="vol-slider" data-inst="bass" min="0" max="100" value="84" aria-label="贝斯音量" />
+              </div>
+            </div>
+
+            <div class="th-inst-row" data-track="drums">
+              <div class="th-inst-top">
+                <span class="th-inst-name"><i class="track-dot drums"></i>架子鼓 Drums <i id="led-drums" class="activity-led"></i></span>
+                <div class="th-ms-group">
+                  <button type="button" class="ms-btn mute" data-inst="drums" data-action="mute" title="静音">M</button>
+                  <button type="button" class="ms-btn solo" data-inst="drums" data-action="solo" title="独奏">S</button>
+                </div>
+              </div>
+              <div class="th-inst-bottom">
+                <input type="range" class="vol-slider" data-inst="drums" min="0" max="100" value="88" aria-label="架子鼓音量" />
+              </div>
+            </div>
+          </aside>
+
+          <div id="timeline-viewport" class="timeline-viewport">
+            <div id="timeline-canvas" class="timeline-canvas">
+              <div id="timeline-playhead" class="timeline-playhead"></div>
+              <div id="timeline-rows"></div>
+            </div>
           </div>
         </div>
+      </section>
 
-        <div class="solo-coach-bar">
-          <div class="coach-pill">
-            <span class="coach-pill-title">Solo 推荐音阶</span>
-            <span id="live-scale-name" class="coach-pill-val">A 自然小调 (Aeolian)</span>
+      <!-- Bottom Workbench: Drag Palette + Chord DSL Transpiler -->
+      <section class="workbench-grid" aria-label="和弦库与转译编辑器">
+        <!-- Preset Chord Palette -->
+        <article class="panel-card">
+          <div class="panel-header">
+            <h2 class="panel-title">和弦库 (拖拽至小节或节拍)</h2>
+            <div id="palette-mode-switch" class="segmented-ctrl">
+              <button type="button" class="seg-btn active" data-pmode="root">按根音</button>
+              <button type="button" class="seg-btn" data-pmode="diatonic">顺阶和弦</button>
+            </div>
           </div>
 
-          <div class="coach-pill">
-            <span class="coach-pill-title">目标和弦内音</span>
-            <div id="live-chord-tones" class="tone-badges"></div>
+          <div id="palette-root-tabs" class="root-tabs"></div>
+          <div id="palette-chips" class="palette-grid"></div>
+          <p class="palette-tip">
+            提示：点击试听 · 拖拽到时间轴节拍或小节标尺 · 双击和弦块快速写入当前选中节拍
+          </p>
+        </article>
+
+        <!-- Chord Progression DSL Transpiler -->
+        <article class="panel-card">
+          <div class="panel-header">
+            <h2 class="panel-title">和弦进行转译器 (DSL)</h2>
+            <div class="dsl-btn-row">
+              <button id="btn-dsl-ir" class="btn btn-sm" type="button">查看转译 IR</button>
+              <button id="btn-dsl-help" class="btn btn-sm" type="button">语法说明</button>
+            </div>
           </div>
 
-          <div id="scale-mode-group" class="segmented-ctrl" role="group" aria-label="音阶显示模式">
-            <button type="button" class="seg-btn active" data-mode="chord">跟随和弦</button>
-            <button type="button" class="seg-btn" data-mode="pentatonic">五声音阶</button>
-            <button type="button" class="seg-btn" data-mode="blues">布鲁斯音阶</button>
+          <div id="dsl-help-box" class="dsl-help-box hidden">
+            <div><strong>1. 小节线顺序写法：</strong><code>| Am | F | C G | Dm7:2 G7:2 |</code>，支持重复 <code>[Am | F] x2</code>、同前 <code>| % |</code>、休止 <code>NC</code>、延音 <code>.</code></div>
+            <div><strong>2. 精准坐标写法：</strong><code>1: Am7</code> (第1小节)、<code>1-4: Am</code> (1~4小节)、<code>2.3: G7</code> (第2小节第3拍)、<code>4.3-4.4: E7</code></div>
+            <div><strong>3. 前奏 / 尾奏：</strong><code>intro: | Dm7 | A7 |</code> 或 <code>outro 1.3: G7</code>（留空则为纯架子鼓）</div>
+            <div><strong>4. 级数和弦：</strong>可写 <code>| i | VI | III | V7 |</code> 或 <code>| ii7 | V7 | Imaj7 |</code> 自动按当前调性转译</div>
           </div>
 
-          <button id="btn-toggle-fretboard" class="btn btn-sm" type="button">展开指板视图</button>
+          <textarea id="dsl-input" class="dsl-textarea" spellcheck="false" aria-label="和弦进行转译文本"></textarea>
+
+          <div class="dsl-actions">
+            <div class="dsl-btn-row">
+              <button id="btn-apply-dsl" class="btn btn-primary btn-sm" type="button">转译并应用 (Ctrl+Enter)</button>
+              <button id="btn-sync-dsl" class="btn btn-sm" type="button">从轨道同步</button>
+            </div>
+            <div id="dsl-status" class="dsl-status ok">就绪</div>
+          </div>
+
+          <div id="dsl-ir-preview" class="dsl-ir-box hidden"></div>
+        </article>
+      </section>
+    </main>
+
+    <!-- Mode 2: Solo & Rig (1m-readable chord stream + fretboard) -->
+    <section id="mode-panel-solo" class="mode-panel hidden" data-mode-panel="solo" aria-label="Solo 即兴工作区">
+      <div class="solo-stream-panel">
+        <div class="solo-stream-header">
+          <div class="daw-title">
+            <span>Solo 视奏和弦谱</span>
+            <span id="solo-section-status" class="daw-hint">MAIN · 8 小节</span>
+          </div>
+          <div class="solo-stream-tools">
+            <div id="solo-quick-mixer" class="quick-mix-group" role="group" aria-label="伴奏乐器快速开关">
+              <button type="button" class="quick-mix-pill active" data-quick-inst="piano" title="开关钢琴轨">钢琴</button>
+              <button type="button" class="quick-mix-pill active" data-quick-inst="guitar" title="开关民谣吉他轨">民谣吉他</button>
+              <button type="button" class="quick-mix-pill active" data-quick-inst="bass" title="开关贝斯轨">贝斯</button>
+              <button type="button" class="quick-mix-pill active" data-quick-inst="drums" title="开关架子鼓轨">架子鼓</button>
+            </div>
+            <span class="daw-hint">单击小节选定指板 · 双击跳转播放</span>
+          </div>
         </div>
+        <div id="solo-chord-strip" class="chord-stream-grid solo-large"></div>
       </div>
 
-      <div id="fretboard-drawer" class="fretboard-drawer hidden">
-        <div class="fretboard-legend">
-          <span id="fretboard-scale-caption">当前指板高亮：A 自然小调 (Aeolian)</span>
-          <div class="legend-items">
-            <span><i class="legend-dot" style="background:#D94E43;"></i>根音 R</span>
-            <span><i class="legend-dot" style="background:#E59A3B;"></i>三音 3/b3</span>
-            <span><i class="legend-dot" style="background:#C8BEB0;"></i>五音 5</span>
-            <span><i class="legend-dot" style="background:#3EA89C;"></i>七音/延伸</span>
-            <span><i class="legend-dot" style="background:#262930;border:1.5px solid #7E8694;"></i>音阶经过音</span>
+      <!-- Live Electric Guitar Solo Stage -->
+      <div class="solo-stage" aria-label="电吉他 Solo 实时提示区">
+        <div class="solo-stage-top">
+          <div class="now-playing-card">
+            <div class="chord-readout-box">
+              <div class="chord-readout-meta">
+                <span id="live-position-badge">READY · M1.1</span>
+                <span id="live-complexity-tag">Lv.3 律动</span>
+              </div>
+              <div id="live-chord-symbol" class="live-chord-symbol">Am</div>
+              <div id="live-beat-dots" class="beat-dots-row"></div>
+            </div>
+
+            <div class="next-chord-box">
+              <span class="next-chord-label">下一个和弦</span>
+              <span id="next-chord-symbol" class="next-chord-val">F</span>
+            </div>
+          </div>
+
+          <div class="solo-coach-bar">
+            <div class="coach-pill">
+              <span class="coach-pill-title">Solo 推荐音阶</span>
+              <span id="live-scale-name" class="coach-pill-val">A 自然小调 (Aeolian)</span>
+            </div>
+
+            <div class="coach-pill">
+              <span class="coach-pill-title">目标和弦内音</span>
+              <div id="live-chord-tones" class="tone-badges"></div>
+            </div>
+
+            <div id="scale-mode-group" class="segmented-ctrl" role="group" aria-label="音阶显示模式">
+              <button type="button" class="seg-btn active" data-mode="chord">跟随和弦</button>
+              <button type="button" class="seg-btn" data-mode="pentatonic">五声音阶</button>
+              <button type="button" class="seg-btn" data-mode="blues">布鲁斯音阶</button>
+            </div>
+
+            <button id="btn-toggle-fretboard" class="btn btn-sm" type="button">收起指板视图</button>
           </div>
         </div>
-        <div id="fretboard-container" class="fretboard-scroll"></div>
+
+        <div id="fretboard-drawer" class="fretboard-drawer">
+          <div class="fretboard-legend">
+            <span id="fretboard-scale-caption">当前指板高亮：A 自然小调 (Aeolian)</span>
+            <div class="legend-items">
+              <span><i class="legend-dot" style="background:#D94E43;"></i>根音 R</span>
+              <span><i class="legend-dot" style="background:#E59A3B;"></i>三音 3/b3</span>
+              <span><i class="legend-dot" style="background:#C8BEB0;"></i>五音 5</span>
+              <span><i class="legend-dot" style="background:#3EA89C;"></i>七音/延伸</span>
+              <span><i class="legend-dot" style="background:#262930;border:1.5px solid #7E8694;"></i>音阶经过音</span>
+            </div>
+          </div>
+          <div id="fretboard-container" class="fretboard-scroll"></div>
+        </div>
       </div>
     </section>
 
-    <!-- GarageBand Style Multi-Track Timeline -->
-    <section class="daw-workspace" aria-label="多轨伴奏编排时间轴">
-      <div class="daw-header-bar">
-        <div class="daw-title">
-          <span>多轨时间轴 · GarageBand 视图</span>
-          <span id="timeline-summary-badge" class="daw-hint">Intro 2 · Main 8 · Outro 2</span>
+    <!-- Mode 3: Speed Drill -->
+    <section id="mode-panel-speed" class="mode-panel hidden" data-mode-panel="speed" aria-label="弹速训练工作区">
+      <div class="speed-stream-panel">
+        <div class="solo-stream-header">
+          <div class="daw-title">
+            <span>训练段落和弦流</span>
+            <span id="speed-live-pos-badge" class="daw-hint">READY · M1.1</span>
+          </div>
+          <span class="daw-hint">单击小节选定 · 播放中单击立即跳转</span>
         </div>
-        <div class="daw-hint">
-          拖拽下方和弦到任意小节/节拍 · 双击节拍直接输入和弦 · Intro/Outro 默认仅鼓演奏
-        </div>
+        <div id="speed-chord-strip" class="chord-stream-grid compact"></div>
       </div>
 
-      <div class="daw-scroll-frame">
-        <aside class="track-headers-col" aria-label="轨道控制区">
-          <div class="th-section-spacer">段落结构</div>
-          <div class="th-ruler-spacer">小节标尺</div>
-          <div class="th-chord-row">
-            <span class="th-chord-title">和弦轨道 (Chords)</span>
-            <span class="th-chord-sub">按小节 / 节拍精准定位</span>
+      <div class="speed-dashboard-card">
+        <div class="speed-hero-col">
+          <span class="ctrl-label">BPM · 当前训练速度</span>
+          <div id="speed-live-bpm-val" class="speed-bpm-hero">108</div>
+          <div class="speed-delta-row" role="group" aria-label="快速调速">
+            <button type="button" class="btn btn-sm" data-bpm-delta="-10">−10</button>
+            <button type="button" class="btn btn-sm" data-bpm-delta="-5">−5</button>
+            <button type="button" class="btn btn-sm" data-bpm-delta="-2">−2</button>
+            <button type="button" class="btn btn-sm" data-bpm-delta="+2">+2</button>
+            <button type="button" class="btn btn-sm" data-bpm-delta="+5">+5</button>
+            <button type="button" class="btn btn-sm" data-bpm-delta="+10">+10</button>
           </div>
+          <button id="btn-speed-metronome" class="btn btn-toggle btn-sm" type="button">节拍器引导</button>
+        </div>
 
-          <div class="th-inst-row" data-track="piano">
-            <div class="th-inst-top">
-              <span class="th-inst-name"><i class="track-dot piano"></i>钢琴 Piano <i id="led-piano" class="activity-led"></i></span>
-              <div class="th-ms-group">
-                <button type="button" class="ms-btn mute" data-inst="piano" data-action="mute" title="静音">M</button>
-                <button type="button" class="ms-btn solo" data-inst="piano" data-action="solo" title="独奏">S</button>
-              </div>
-            </div>
-            <div class="th-inst-bottom">
-              <input type="range" class="vol-slider" data-inst="piano" min="0" max="100" value="78" aria-label="钢琴音量" />
-            </div>
-          </div>
-
-          <div class="th-inst-row" data-track="guitar">
-            <div class="th-inst-top">
-              <span class="th-inst-name"><i class="track-dot guitar"></i>民谣吉他 Acoustic <i id="led-guitar" class="activity-led"></i></span>
-              <div class="th-ms-group">
-                <button type="button" class="ms-btn mute" data-inst="guitar" data-action="mute" title="静音">M</button>
-                <button type="button" class="ms-btn solo" data-inst="guitar" data-action="solo" title="独奏">S</button>
-              </div>
-            </div>
-            <div class="th-inst-bottom">
-              <input type="range" class="vol-slider" data-inst="guitar" min="0" max="100" value="85" aria-label="民谣吉他音量" />
-            </div>
-          </div>
-
-          <div class="th-inst-row" data-track="bass">
-            <div class="th-inst-top">
-              <span class="th-inst-name"><i class="track-dot bass"></i>贝斯 Bass <i id="led-bass" class="activity-led"></i></span>
-              <div class="th-ms-group">
-                <button type="button" class="ms-btn mute" data-inst="bass" data-action="mute" title="静音">M</button>
-                <button type="button" class="ms-btn solo" data-inst="bass" data-action="solo" title="独奏">S</button>
-              </div>
-            </div>
-            <div class="th-inst-bottom">
-              <input type="range" class="vol-slider" data-inst="bass" min="0" max="100" value="84" aria-label="贝斯音量" />
-            </div>
-          </div>
-
-          <div class="th-inst-row" data-track="drums">
-            <div class="th-inst-top">
-              <span class="th-inst-name"><i class="track-dot drums"></i>架子鼓 Drums <i id="led-drums" class="activity-led"></i></span>
-              <div class="th-ms-group">
-                <button type="button" class="ms-btn mute" data-inst="drums" data-action="mute" title="静音">M</button>
-                <button type="button" class="ms-btn solo" data-inst="drums" data-action="solo" title="独奏">S</button>
-              </div>
-            </div>
-            <div class="th-inst-bottom">
-              <input type="range" class="vol-slider" data-inst="drums" min="0" max="100" value="88" aria-label="架子鼓音量" />
-            </div>
-          </div>
-        </aside>
-
-        <div id="timeline-viewport" class="timeline-viewport">
-          <div id="timeline-canvas" class="timeline-canvas">
-            <div id="timeline-playhead" class="timeline-playhead"></div>
-            <div id="timeline-rows"></div>
-          </div>
+        <div class="speed-summary-col">
+          <h2 class="panel-title">当前训练曲目概况</h2>
+          <p id="speed-prog-summary" class="speed-summary-text">A 小调 · Pop / Rock · 8 小节</p>
+          <p class="palette-tip">
+            当前已开放大字号实时速度仪表盘与步进微调；A–B 小节局部循环与每 N 遍自动递增 BPM 将在 Phase 2 接入此工作区。
+          </p>
         </div>
       </div>
     </section>
 
-    <!-- Bottom Workbench: Drag Palette + Chord DSL Transpiler -->
-    <section class="workbench-grid" aria-label="和弦库与转译编辑器">
-      <!-- Preset Chord Palette -->
-      <article class="panel-card">
+    <!-- Mode 4: Ear Training -->
+    <section id="mode-panel-ear" class="mode-panel hidden" data-mode-panel="ear" aria-label="盲听练耳工作区">
+      <div class="ear-stage-card">
         <div class="panel-header">
-          <h2 class="panel-title">和弦库 (拖拽至小节或节拍)</h2>
-          <div id="palette-mode-switch" class="segmented-ctrl">
-            <button type="button" class="seg-btn active" data-pmode="root">按根音</button>
-            <button type="button" class="seg-btn" data-pmode="diatonic">顺阶和弦</button>
+          <div class="daw-title">
+            <h2 class="panel-title">和弦进行盲听训练</h2>
+            <span id="ear-key-badge" class="sample-badge is-ready">调性参考：A 小调</span>
+          </div>
+          <div class="dsl-btn-row">
+            <button id="btn-ear-play" class="btn btn-primary btn-sm" type="button">▶ 播放盲听</button>
+            <button id="btn-ear-toggle-reveal" class="btn btn-sm" type="button">揭晓和弦答案</button>
           </div>
         </div>
 
-        <div id="palette-root-tabs" class="root-tabs"></div>
-        <div id="palette-chips" class="palette-grid"></div>
+        <div id="ear-chord-strip" class="chord-stream-grid ear-masked"></div>
+
         <p class="palette-tip">
-          提示：点击试听 · 拖拽到时间轴节拍或小节标尺 · 双击和弦块快速写入当前选中节拍
+          听辨每小节根音运动与色彩变化，点击「揭晓和弦答案」核对当前进行（随机出题与罗马数字级数闯关将在 Phase 4 扩展）。
         </p>
-      </article>
-
-      <!-- Chord Progression DSL Transpiler -->
-      <article class="panel-card">
-        <div class="panel-header">
-          <h2 class="panel-title">和弦进行转译器 (DSL)</h2>
-          <div class="dsl-btn-row">
-            <button id="btn-dsl-ir" class="btn btn-sm" type="button">查看转译 IR</button>
-            <button id="btn-dsl-help" class="btn btn-sm" type="button">语法说明</button>
-          </div>
-        </div>
-
-        <div id="dsl-help-box" class="dsl-help-box hidden">
-          <div><strong>1. 小节线顺序写法：</strong><code>| Am | F | C G | Dm7:2 G7:2 |</code>，支持重复 <code>[Am | F] x2</code>、同前 <code>| % |</code>、休止 <code>NC</code>、延音 <code>.</code></div>
-          <div><strong>2. 精准坐标写法：</strong><code>1: Am7</code> (第1小节)、<code>1-4: Am</code> (1~4小节)、<code>2.3: G7</code> (第2小节第3拍)、<code>4.3-4.4: E7</code></div>
-          <div><strong>3. 前奏 / 尾奏：</strong><code>intro: | Dm7 | A7 |</code> 或 <code>outro 1.3: G7</code>（留空则为纯架子鼓）</div>
-          <div><strong>4. 级数和弦：</strong>可写 <code>| i | VI | III | V7 |</code> 或 <code>| ii7 | V7 | Imaj7 |</code> 自动按当前调性转译</div>
-        </div>
-
-        <textarea id="dsl-input" class="dsl-textarea" spellcheck="false" aria-label="和弦进行转译文本"></textarea>
-
-        <div class="dsl-actions">
-          <div class="dsl-btn-row">
-            <button id="btn-apply-dsl" class="btn btn-primary btn-sm" type="button">转译并应用 (Ctrl+Enter)</button>
-            <button id="btn-sync-dsl" class="btn btn-sm" type="button">从轨道同步</button>
-          </div>
-          <div id="dsl-status" class="dsl-status ok">就绪</div>
-        </div>
-
-        <div id="dsl-ir-preview" class="dsl-ir-box hidden"></div>
-      </article>
+      </div>
     </section>
   </div>
 
@@ -349,6 +445,7 @@
   <script src="js/audio-engine.js"></script>
   <script src="js/fretboard.js"></script>
   <script src="js/storage.js"></script>
+  <script src="js/workspace-modes.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
