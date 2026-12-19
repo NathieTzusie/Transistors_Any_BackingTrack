@@ -3187,7 +3187,17 @@
       const status = st || rig.getStatus();
       if (el['rig-engine-badge']) {
         el['rig-engine-badge'].classList.remove('is-ready', 'is-fallback');
-        el['rig-engine-badge'].textContent = status.engineStatusLabel || 'NAM 待命';
+        const baseLabel = status.engineStatusLabel || 'NAM 待命';
+        const lat = status.latencyInfo;
+        const latParts = [];
+        if (lat && lat.totalLatencyMs !== null) latParts.push(`~${Math.round(lat.totalLatencyMs)}ms`);
+        if (lat && lat.sampleRate) latParts.push(`${(lat.sampleRate / 1000).toFixed(lat.sampleRate % 1000 === 0 ? 0 : 1)}kHz`);
+        el['rig-engine-badge'].textContent = latParts.length ? `${baseLabel} · ${latParts.join(' @')}` : baseLabel;
+        if (lat && lat.totalLatencyMs !== null) {
+          el['rig-engine-badge'].title =
+            `浏览器音频链路估测延迟：${lat.totalLatencyMs}ms（Base ${lat.baseLatencyMs ?? '—'}ms / Out ${lat.outputLatencyMs ?? '—'}ms / In ${lat.trackLatencyMs ?? '—'}ms，${lat.sampleRate || 48000}Hz）。` +
+            `请确保系统音频输出也设为声卡耳机口；Windows 若高于 20ms 建议切换「硬件直通监听 (仅录DI)」`;
+        }
         if (status.engineStatus === 'nam-wasm-ready') {
           el['rig-engine-badge'].classList.add('is-ready');
         } else if (status.engineStatus === 'fallback-waveshaper') {

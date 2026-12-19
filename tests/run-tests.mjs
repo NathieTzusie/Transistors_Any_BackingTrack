@@ -770,6 +770,7 @@ test('TONE3000 nam-wasm assets, bundled .nam/.wav presets, and GuitarRig DSP hel
     const status = await offlineRig.ensureInitialized();
     assert.equal(status.initialized, true);
     assert.equal(status.engineStatus, 'fallback-waveshaper');
+    assert.ok(status.latencyInfo && status.latencyInfo.sampleRate === 48000);
     const fallbackCab = offlineRig.getActiveCabBuffer();
     assert.ok(fallbackCab && fallbackCab.length > 256);
     let cabPeak = 0;

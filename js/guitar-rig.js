@@ -929,11 +929,18 @@
       disconnectLiveInput();
 
       const c = cfg || {};
+      const targetSr = (ctx && ctx.sampleRate) ? ctx.sampleRate : 48000;
       const baseConstraints = {
         channelCount: { ideal: 2 },
+        sampleRate: { ideal: targetSr },
+        latency: { ideal: 0.003 },
         echoCancellation: false,
         noiseSuppression: false,
-        autoGainControl: false
+        autoGainControl: false,
+        googEchoCancellation: false,
+        googNoiseSuppression: false,
+        googAutoGainControl: false,
+        googHighpassFilter: false
       };
 
       let stream;
@@ -942,8 +949,15 @@
           audio: c.deviceId ? Object.assign({}, baseConstraints, { deviceId: { exact: c.deviceId } }) : baseConstraints
         });
       } catch (err) {
-        if (c.deviceId && err && err.name === 'OverconstrainedError') {
-          stream = await navigator.mediaDevices.getUserMedia({ audio: baseConstraints });
+        if (err && (err.name === 'OverconstrainedError' || err.name === 'TypeError')) {
+          const minimalConstraints = {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false
+          };
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: c.deviceId ? Object.assign({}, minimalConstraints, { deviceId: { ideal: c.deviceId } }) : minimalConstraints
+          });
         } else {
           throw err;
         }
@@ -1039,6 +1053,33 @@
       return src;
     }
 
+    function getLatencyInfo() {
+      const sampleRate = (ctx && Number.isFinite(ctx.sampleRate)) ? Math.round(ctx.sampleRate) : null;
+      const baseLatencyMs = (ctx && Number.isFinite(ctx.baseLatency)) ? Math.round(ctx.baseLatency * 1000 * 10) / 10 : null;
+      const outputLatencyMs = (ctx && Number.isFinite(ctx.outputLatency)) ? Math.round(ctx.outputLatency * 1000 * 10) / 10 : null;
+      let trackLatencyMs = null;
+      if (liveInputStream) {
+        try {
+          const tr = liveInputStream.getAudioTracks()[0];
+          const s = tr && typeof tr.getSettings === 'function' ? tr.getSettings() : null;
+          if (s && Number.isFinite(s.latency)) {
+            trackLatencyMs = Math.round(s.latency * 1000 * 10) / 10;
+          }
+        } catch (_) {}
+      }
+      let totalLatencyMs = null;
+      if (baseLatencyMs !== null || outputLatencyMs !== null || trackLatencyMs !== null) {
+        totalLatencyMs = Math.round(((baseLatencyMs || 0) + (outputLatencyMs || 0) + (trackLatencyMs || 0)) * 10) / 10;
+      }
+      return {
+        sampleRate,
+        baseLatencyMs,
+        outputLatencyMs,
+        trackLatencyMs,
+        totalLatencyMs
+      };
+    }
+
     function getStatus() {
       return {
         initialized,
@@ -1047,7 +1088,8 @@
         inputConnected: Boolean(liveInputStream),
         ampId: params.ampId,
         cabId: params.cabId,
-        monitorMode: params.monitorMode
+        monitorMode: params.monitorMode,
+        latencyInfo: getLatencyInfo()
       };
     }
 
@@ -1061,6 +1103,7 @@
       preloadAssets,
       ensureInitialized,
       getStatus,
+      getLatencyInfo,
       getParams: () => Object.assign({}, params),
       setParams,
       getAmpList: () => ampList.slice(),

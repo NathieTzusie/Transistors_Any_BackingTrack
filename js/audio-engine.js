@@ -1117,7 +1117,15 @@
     function ensureContext() {
       if (!audioCtx) {
         const AudioCtx = root.AudioContext || root.webkitAudioContext;
-        audioCtx = new AudioCtx();
+        try {
+          audioCtx = new AudioCtx({ latencyHint: 'interactive', sampleRate: 48000 });
+        } catch (_) {
+          try {
+            audioCtx = new AudioCtx({ latencyHint: 'interactive' });
+          } catch (__) {
+            audioCtx = new AudioCtx();
+          }
+        }
         buses = createMixerGraph(audioCtx, audioCtx.destination);
         applyMixerGains();
       }
