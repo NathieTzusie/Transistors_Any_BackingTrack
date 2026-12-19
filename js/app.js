@@ -1,7 +1,7 @@
 (function (root) {
   'use strict';
 
-  const { Chords, SongForm, Patterns, AudioEngine, Fretboard, Storage, SpeedTrainer, GuitarRig, Recorder, MidiExport, EarTrainer, WorkspaceModes } = root.BackingTrack;
+  const { Chords, SongForm, HarmonyAdvisor, LeadSheet, Patterns, AudioEngine, Fretboard, Storage, SpeedTrainer, GuitarRig, Recorder, MidiExport, EarTrainer, WorkspaceModes } = root.BackingTrack;
 
   const MAX_MAIN_BARS = 16;
 
@@ -27,7 +27,9 @@
       outro: []
     },
     selectedSlot: { section: 'main', barIndex: 0, beatIndex: 0 },
-    paletteMode: 'root', // 'root' | 'diatonic'
+    paletteMode: 'root', // 'root' | 'diatonic' | 'advisor'
+    advisorCategory: 'all',
+    leadSheetPaperMode: false,
     paletteRoot: 'C',
     scaleMode: 'chord',  // 'chord' | 'pentatonic' | 'blues'
     fretboardOpen: true,
@@ -65,7 +67,8 @@
   function cacheElements() {
     const ids = [
       'workspace-mode-tabs', 'mode-panel-create', 'mode-panel-solo', 'mode-panel-speed', 'mode-panel-ear',
-      'btn-export-midi', 'btn-share-url',
+      'btn-export-midi', 'btn-lead-sheet', 'btn-share-url',
+      'lead-sheet-modal', 'lead-sheet-viewport', 'btn-leadsheet-theme', 'btn-leadsheet-print', 'btn-leadsheet-close',
       'song-form-bar', 'song-form-sections', 'song-form-chain', 'song-form-preset',
       'solo-section-status', 'solo-quick-mixer', 'solo-chord-strip',
       'solo-ab-start', 'solo-ab-end', 'btn-solo-ab-clear',
@@ -81,6 +84,7 @@
       'speed-trainer-status-badge', 'speed-next-step-hint', 'speed-progress-fill',
       'speed-start-bpm', 'speed-target-bpm', 'speed-step-bpm', 'speed-loops-group', 'speed-subdivision-group',
       'btn-speed-start', 'btn-speed-pause', 'btn-speed-reset',
+      'ear-mode-title', 'ear-mode-switch', 'ear-subtype', 'ear-single-prompt',
       'ear-key-badge', 'ear-streak-badge', 'ear-difficulty', 'ear-bar-count',
       'btn-ear-new', 'btn-ear-play', 'btn-ear-tonic', 'btn-ear-loop-bar', 'btn-ear-toggle-reveal',
       'ear-chord-strip', 'ear-prompt-label', 'ear-candidates', 'ear-analysis-box',
@@ -940,6 +944,40 @@
     if (!earSession) return;
     const es = earSession.getState();
     const q = es.question;
+    const quizMode = (es.config && es.config.quizMode) || 'progression';
+    const isSingle = quizMode === 'chord-color' || quizMode === 'interval-scale';
+
+    if (el['ear-mode-title']) {
+      const titles = {
+        progression: '和弦进行盲听闯关',
+        'chord-color': '单和弦色彩辨析',
+        'interval-scale': '音程与调式盲听'
+      };
+      el['ear-mode-title'].textContent = titles[quizMode] || titles.progression;
+    }
+    if (el['ear-mode-switch']) {
+      el['ear-mode-switch'].querySelectorAll('[data-ear-mode]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.earMode === quizMode);
+      });
+    }
+    if (el['ear-difficulty']) el['ear-difficulty'].classList.toggle('hidden', isSingle);
+    if (el['ear-bar-count']) el['ear-bar-count'].classList.toggle('hidden', isSingle);
+    if (el['btn-ear-loop-bar']) el['btn-ear-loop-bar'].classList.toggle('hidden', isSingle);
+    if (el['ear-subtype']) {
+      el['ear-subtype'].classList.toggle('hidden', !isSingle);
+      const wantKey = `${quizMode}`;
+      if (isSingle && el['ear-subtype'].dataset.modeKey !== wantKey) {
+        el['ear-subtype'].dataset.modeKey = wantKey;
+        el['ear-subtype'].innerHTML = quizMode === 'chord-color'
+          ? '<option value="tonic">固定主音根音</option><option value="random">随机十二平均律根音</option>'
+          : '<option value="intervals">核心音程辨析 (12 种)</option><option value="modes">电吉他调式色彩 (7 种)</option>';
+      }
+      if (isSingle) el['ear-subtype'].value = es.config.subType;
+    }
+    if (el['btn-ear-play']) {
+      el['btn-ear-play'].textContent = isSingle ? '♪ 重播本题' : (engine.isPlaying() ? '⏸ 暂停盲听' : '▶ 播放盲听');
+      el['btn-ear-play'].classList.toggle('is-playing', !isSingle && engine.isPlaying());
+    }
 
     if (el['ear-streak-badge']) {
       el['ear-streak-badge'].textContent = `连胜 ${es.stats.streak} · 已解 ${es.stats.solvedCount} 题`;
@@ -961,7 +999,28 @@
       el['btn-ear-toggle-reveal'].classList.toggle('active', es.revealed);
     }
 
-    if (el['ear-chord-strip'] && q) {
+    if (el['ear-chord-strip']) el['ear-chord-strip'].classList.toggle('hidden', isSingle);
+    if (el['ear-single-prompt']) el['ear-single-prompt'].classList.toggle('hidden', !isSingle);
+
+    if (isSingle && el['ear-single-prompt']) {
+      const target = q && q.bars && q.bars[0];
+      const result = es.barResults[0] || 'pending';
+      el['ear-single-prompt'].className = 'ear-prompt-card-single'
+        + (result === 'correct' ? ' is-correct' : (result === 'wrong' ? ' is-wrong' : ''));
+      if (!target) {
+        el['ear-single-prompt'].innerHTML =
+          `<div class="ear-single-symbol">?</div>` +
+          `<div class="ear-single-sub">点击「出新题」开始${quizMode === 'chord-color' ? '单和弦色彩辨析' : '音程与调式盲听'}</div>`;
+      } else if (es.revealed || result === 'correct') {
+        el['ear-single-prompt'].innerHTML =
+          `<div class="ear-single-symbol">${result === 'correct' ? '✓ ' : ''}${escapeHtml(target.symbol)}</div>` +
+          `<div class="ear-single-sub">${escapeHtml(target.role || '')}${target.formula ? ' · ' + escapeHtml(target.formula) : ''}</div>`;
+      } else {
+        el['ear-single-prompt'].innerHTML =
+          `<div class="ear-single-symbol">?</div>` +
+          `<div class="ear-single-sub">${result === 'wrong' ? `✗ 不是 ${escapeHtml(es.guesses[0] || '')}，点击「重播本题」再听一次` : (quizMode === 'chord-color' ? '听辨该和弦的色彩品质（已先分解再柱式弹奏）' : (es.config.subType === 'modes' ? '听辨上行调式音阶与主音持续低音的色彩' : '听辨两个上行旋律音的音程距离'))}</div>`;
+      }
+    } else if (!isSingle && el['ear-chord-strip'] && q) {
       const beatsPerBar = state.beatsPerBar || 4;
       el['ear-chord-strip'].innerHTML = earStreamModel.map((bar) => {
         const idx = bar.barIndex;
@@ -1028,50 +1087,66 @@
         el['ear-prompt-label'].textContent = es.hadMistake
           ? '本题已完成！点击「出新题」挑战无错连胜。'
           : `完美通关！当前无错连胜 ${es.stats.streak} 题，点击「出新题」继续。`;
+      } else if (isSingle) {
+        el['ear-prompt-label'].textContent = q
+          ? '听辨上方题目，点击下方对应选项作答：'
+          : '点击「出新题」播放第一道听辨题：';
       } else if (q) {
         el['ear-prompt-label'].textContent = `正在作答第 ${es.selectedBarIndex + 1} / ${q.bars.length} 小节（单击上方卡片可切换小节，点击下方候选和弦作答）：`;
       }
     }
 
     if (el['ear-candidates'] && q) {
-      el['ear-candidates'].innerHTML = q.candidates.map((cand) => (
-        `<button type="button" class="ear-candidate-btn" data-ear-guess="${escapeHtml(cand.symbol)}"${es.completed ? ' disabled' : ''}>` +
-          `<span class="ear-candidate-sym">${escapeHtml(cand.symbol)}</span>` +
-          `<span class="ear-candidate-roman">${escapeHtml(cand.roman)}</span>` +
-          `<span class="ear-candidate-role">${escapeHtml(cand.role || '')}</span>` +
-        `</button>`
-      )).join('');
+      el['ear-candidates'].innerHTML = q.candidates.map((cand) => {
+        const val = isSingle ? (cand.id || cand.qualityKey || cand.symbol) : cand.symbol;
+        return (
+          `<button type="button" class="ear-candidate-btn" data-ear-guess="${escapeAttr(val)}"${es.completed ? ' disabled' : ''}>` +
+            `<span class="ear-candidate-sym">${escapeHtml(cand.symbol)}</span>` +
+            `<span class="ear-candidate-roman">${escapeHtml(cand.roman || '')}</span>` +
+            `<span class="ear-candidate-role">${escapeHtml(cand.role || '')}</span>` +
+          `</button>`
+        );
+      }).join('');
 
       el['ear-candidates'].querySelectorAll('[data-ear-guess]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const guessSym = btn.dataset.earGuess;
-          const res = earSession.submitGuess(es.selectedBarIndex, guessSym);
+          const guessVal = btn.dataset.earGuess;
+          const res = earSession.submitGuess(es.selectedBarIndex, guessVal);
           state.earRevealed = res.revealed;
           if (res.completed) {
             showToast(res.state.hadMistake
               ? '已完成本题！点击「出新题」继续挑战'
-              : `全部听辨正确！连胜 ${res.state.stats.streak} 题`);
+              : `听辨正确：${res.target.symbol}！连胜 ${res.state.stats.streak} 题`);
           } else if (res.correct) {
             showToast(`第 ${res.barIndex + 1} 小节正确：${res.target.symbol} (${res.target.roman})`);
           } else {
-            showToast(`再听一次：第 ${res.barIndex + 1} 小节不是 ${guessSym}`);
+            showToast(isSingle ? `再听一次：不是 ${guessVal}` : `再听一次：第 ${res.barIndex + 1} 小节不是 ${guessVal}`);
           }
           syncSpeedAndEarPanels();
           renderChordStreams();
         });
       });
+    } else if (el['ear-candidates']) {
+      el['ear-candidates'].innerHTML = '';
     }
 
     if (el['ear-analysis-box']) {
       const shouldShow = Boolean(q && (es.revealed || es.completed));
       el['ear-analysis-box'].classList.toggle('hidden', !shouldShow);
       if (shouldShow) {
-        const pills = q.bars.map((b, i) => (
-          `<span class="ear-analysis-pill">M${i + 1}: ${escapeHtml(b.symbol)} · ${escapeHtml(b.roman)}${b.role ? '（' + escapeHtml(b.role) + '）' : ''}</span>`
-        )).join('');
-        el['ear-analysis-box'].innerHTML =
-          `<div class="daw-title"><span class="ctrl-label">罗马数字级数解析</span><span class="ear-analysis-formula">${escapeHtml(es.romanFormula)}</span></div>` +
-          `<div class="ear-analysis-pills">${pills}</div>`;
+        if (isSingle && q.bars[0]) {
+          const t = q.bars[0];
+          el['ear-analysis-box'].innerHTML =
+            `<div class="daw-title"><span class="ctrl-label">色彩与 Solo 提示</span><span class="ear-analysis-formula">${escapeHtml(t.symbol)} · ${escapeHtml(t.role || '')}</span></div>` +
+            `<div class="ear-analysis-pills"><span class="ear-analysis-pill">构成音：${escapeHtml(t.formula || '')}</span>${t.soloTip ? `<span class="ear-analysis-pill">即兴建议：${escapeHtml(t.soloTip)}</span>` : ''}</div>`;
+        } else {
+          const pills = q.bars.map((b, i) => (
+            `<span class="ear-analysis-pill">M${i + 1}: ${escapeHtml(b.symbol)} · ${escapeHtml(b.roman)}${b.role ? '（' + escapeHtml(b.role) + '）' : ''}</span>`
+          )).join('');
+          el['ear-analysis-box'].innerHTML =
+            `<div class="daw-title"><span class="ctrl-label">罗马数字级数解析</span><span class="ear-analysis-formula">${escapeHtml(es.romanFormula)}</span></div>` +
+            `<div class="ear-analysis-pills">${pills}</div>`;
+        }
       }
     }
   }
@@ -1827,6 +1902,7 @@
         rows.querySelectorAll('.beat-slot.selected').forEach((s) => s.classList.remove('selected'));
         slot.classList.add('selected');
         if (!engine.isPlaying()) updateSoloStageDisplay();
+        if (state.paletteMode === 'advisor') renderPalette();
       });
 
       slot.addEventListener('dblclick', (e) => {
@@ -1858,11 +1934,55 @@
     });
   }
 
-  // Render Preset Chord Palette
+  // Render Preset Chord Palette & Harmony Advisor (3rd tab)
   function renderPalette() {
     const rootsContainer = el['palette-root-tabs'];
     const chipsContainer = el['palette-chips'];
     if (!rootsContainer || !chipsContainer) return;
+
+    if (state.paletteMode === 'advisor' && HarmonyAdvisor) {
+      const sel = state.selectedSlot || { section: 'main', barIndex: 0, beatIndex: 0 };
+      const curChord = getEffectiveChordAt(sel.section, sel.barIndex, sel.beatIndex);
+      const nextChord = findNextChordAfter(sel.section, sel.barIndex, sel.beatIndex);
+      const rec = HarmonyAdvisor.getRecommendations({
+        currentChord: curChord,
+        nextChord,
+        songKey: state.songKey,
+        genre: state.genre
+      }, Chords);
+
+      const activeCat = state.advisorCategory || 'all';
+      rootsContainer.innerHTML =
+        `<div class="advisor-filter-row">` +
+          `<span class="advisor-context-label">当前：${escapeHtml(rec.contextLabel)}</span>` +
+          rec.categories.map((c) => (
+            `<button type="button" class="root-tab${activeCat === c.id ? ' active' : ''}" data-advisor-cat="${c.id}">${escapeHtml(c.name)}</button>`
+          )).join('') +
+        `</div>`;
+
+      rootsContainer.querySelectorAll('[data-advisor-cat]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.advisorCategory = btn.dataset.advisorCat;
+          renderPalette();
+        });
+      });
+
+      const filtered = activeCat === 'all'
+        ? rec.items
+        : rec.items.filter((item) => item.category === activeCat);
+      const catClsMap = {
+        secondary: 'is-advisor-sec',
+        tritone: 'is-advisor-tri',
+        modal: 'is-advisor-mod'
+      };
+      const chips = filtered.map((item) => ({
+        sym: item.symbol,
+        sub: `${item.roman} · ${item.reason}`,
+        extraClass: catClsMap[item.category] || ''
+      }));
+      renderChipElements(chipsContainer, chips);
+      return;
+    }
 
     if (state.paletteMode === 'diatonic') {
       rootsContainer.innerHTML = `<span style="font-size:12px;color:var(--text-secondary);">当前调性顺阶和弦：<strong>${state.songKey.root} ${state.songKey.mode === 'minor' ? '小调' : '大调'}</strong></span>`;
@@ -1902,7 +2022,7 @@
 
   function renderChipElements(container, chips) {
     container.innerHTML = chips.map((c) => (
-      `<div class="chord-chip${c.special ? ' is-special' : ''}" draggable="true" data-chord="${escapeAttr(c.sym)}">` +
+      `<div class="chord-chip${c.special ? ' is-special' : ''}${c.extraClass ? ' ' + c.extraClass : ''}" draggable="true" data-chord="${escapeAttr(c.sym)}">` +
         `<span class="chord-chip-sym">${escapeHtml(c.sym)}</span>` +
         `<span class="chord-chip-sub">${escapeHtml(c.sub)}</span>` +
       `</div>`
@@ -2694,12 +2814,60 @@
       }
     }
 
-    // Ear Training Mode Controls
+    // Ear Training Mode Controls (3 sub-modes: progression / chord-color / interval-scale)
+    const playEarSinglePrompt = () => {
+      if (!earSession) return;
+      const es = earSession.getState();
+      const q = es.question;
+      if (!q || !q.bars || !q.bars[0]) return;
+      const target = q.bars[0];
+      if (engine.isPlaying()) {
+        engine.stop();
+        updatePlayButtonUI();
+      }
+      if (q.quizMode === 'chord-color') {
+        engine.auditionNoteSequence(target.midiNotes || [], {
+          mode: 'arpeggioThenBlock',
+          stepSec: 0.16,
+          instrument: 'piano'
+        });
+      } else if (q.quizMode === 'interval-scale') {
+        const isModes = q.subType === 'modes';
+        engine.auditionNoteSequence(target.midiNotes || [], {
+          mode: 'melodic',
+          stepSec: isModes ? 0.28 : 0.45,
+          durBeats: isModes ? 0.72 : 1.5,
+          droneMidi: isModes ? target.droneMidi : null,
+          instrument: 'piano'
+        });
+      }
+    };
+
     const startNewEarQuiz = () => {
       if (!earSession) return;
+      const curCfg = earSession.getState().config || { quizMode: 'progression', subType: 'default' };
+      const quizMode = curCfg.quizMode || 'progression';
+
+      if (quizMode === 'chord-color' || quizMode === 'interval-scale') {
+        const subType = el['ear-subtype'] && !el['ear-subtype'].classList.contains('hidden') && el['ear-subtype'].value
+          ? el['ear-subtype'].value
+          : curCfg.subType;
+        earSession.generateQuestion(state.songKey, { quizMode, subType });
+        state.earRevealed = false;
+        earSingleBarLoopOwned = false;
+        applyLoopRange(null, { silent: true });
+        syncSpeedAndEarPanels();
+        renderChordStreams();
+        playEarSinglePrompt();
+        showToast(quizMode === 'chord-color'
+          ? '已播放新和弦色彩题（先分解后柱式）'
+          : (subType === 'modes' ? '已播放新调式色彩音阶题' : '已播放新音程听辨题'));
+        return;
+      }
+
       const difficulty = el['ear-difficulty'] ? el['ear-difficulty'].value : 'triads';
       const barCount = el['ear-bar-count'] ? Number(el['ear-bar-count'].value) : 4;
-      const next = earSession.generateQuestion(state.songKey, { difficulty, barCount });
+      const next = earSession.generateQuestion(state.songKey, { quizMode: 'progression', difficulty, barCount });
       const q = next.question;
       if (!q) return;
 
@@ -2722,6 +2890,39 @@
       showToast(`已生成 ${q.barCount} 小节盲听题（${formatKeyLabel(q.songKey)}）`);
     };
 
+    if (el['ear-mode-switch']) {
+      el['ear-mode-switch'].querySelectorAll('[data-ear-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (!earSession) return;
+          const nextMode = btn.dataset.earMode;
+          const defaultSub = nextMode === 'chord-color' ? 'tonic' : (nextMode === 'interval-scale' ? 'intervals' : 'default');
+          if (engine.isPlaying()) {
+            engine.stop();
+            updatePlayButtonUI();
+          }
+          earSession.configure({ quizMode: nextMode, subType: defaultSub });
+          state.earRevealed = false;
+          if (el['ear-subtype']) el['ear-subtype'].dataset.modeKey = '';
+          if (nextMode === 'progression') {
+            earSession.syncFromProgression(state);
+          } else {
+            earSession.generateQuestion(state.songKey, { quizMode: nextMode, subType: defaultSub });
+            playEarSinglePrompt();
+          }
+          syncSpeedAndEarPanels();
+          renderChordStreams();
+        });
+      });
+    }
+
+    if (el['ear-subtype']) {
+      el['ear-subtype'].addEventListener('change', (e) => {
+        if (!earSession) return;
+        earSession.configure({ subType: e.target.value });
+        if (state.workspaceMode === 'ear') startNewEarQuiz();
+      });
+    }
+
     if (el['btn-ear-new']) {
       el['btn-ear-new'].addEventListener('click', startNewEarQuiz);
     }
@@ -2739,6 +2940,12 @@
     }
     if (el['btn-ear-play']) {
       el['btn-ear-play'].addEventListener('click', () => {
+        const cfg = earSession ? earSession.getState().config : null;
+        if (cfg && (cfg.quizMode === 'chord-color' || cfg.quizMode === 'interval-scale')) {
+          if (!earSession.getState().question) startNewEarQuiz();
+          else playEarSinglePrompt();
+          return;
+        }
         if (el['btn-play']) el['btn-play'].click();
       });
     }
@@ -2784,6 +2991,59 @@
         renderChordStreams();
       });
     }
+
+    // Printable Lead Sheet Modal Controls (Phase 7)
+    const renderLeadSheetModal = () => {
+      if (!LeadSheet || !el['lead-sheet-viewport']) return;
+      const presetObj = Chords.PRESETS.find((p) => p.id === state.activePresetId);
+      const userObj = (storage && state.activePresetId) ? storage.get(state.activePresetId) : null;
+      const model = LeadSheet.buildLeadSheetModel(Object.assign({}, state, {
+        presetName: (userObj && userObj.name) || (presetObj && presetObj.name) || ''
+      }));
+      el['lead-sheet-viewport'].innerHTML = LeadSheet.renderLeadSheetHTML(model, {
+        paperMode: state.leadSheetPaperMode
+      });
+      if (el['btn-leadsheet-theme']) {
+        el['btn-leadsheet-theme'].textContent = state.leadSheetPaperMode ? '切换暗色谱架' : '切换白底打印纸';
+      }
+    };
+
+    const closeLeadSheetModal = () => {
+      if (el['lead-sheet-modal']) el['lead-sheet-modal'].classList.add('hidden');
+    };
+
+    if (el['btn-lead-sheet'] && el['lead-sheet-modal']) {
+      el['btn-lead-sheet'].addEventListener('click', () => {
+        renderLeadSheetModal();
+        el['lead-sheet-modal'].classList.remove('hidden');
+      });
+    }
+    if (el['btn-leadsheet-theme']) {
+      el['btn-leadsheet-theme'].addEventListener('click', () => {
+        state.leadSheetPaperMode = !state.leadSheetPaperMode;
+        renderLeadSheetModal();
+      });
+    }
+    if (el['btn-leadsheet-print']) {
+      el['btn-leadsheet-print'].addEventListener('click', () => {
+        if (typeof window !== 'undefined' && typeof window.print === 'function') {
+          window.print();
+        }
+      });
+    }
+    if (el['btn-leadsheet-close']) {
+      el['btn-leadsheet-close'].addEventListener('click', closeLeadSheetModal);
+    }
+    if (el['lead-sheet-modal']) {
+      el['lead-sheet-modal'].addEventListener('click', (e) => {
+        if (e.target === el['lead-sheet-modal']) closeLeadSheetModal();
+      });
+    }
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && el['lead-sheet-modal'] && !el['lead-sheet-modal'].classList.contains('hidden')) {
+        closeLeadSheetModal();
+      }
+    });
 
     // Palette Mode Switch
     el['palette-mode-switch'].querySelectorAll('.seg-btn').forEach((btn) => {

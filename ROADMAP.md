@@ -126,11 +126,11 @@
 
 ---
 
-### [ ] Phase 7：智能和声推荐助手、极简和弦谱打印与进阶练耳题型
-- **涉及文件**：`js/harmony-advisor.js`（新增）、`js/lead-sheet.js`（新增）、`js/ear-trainer.js`、`js/app.js`、`index.html`、`css/style.css`、`tests/run-tests.mjs`、`README.md`
+### [x] Phase 7：智能和声推荐助手、极简和弦谱打印与进阶练耳题型
+- **涉及文件**：`js/harmony-advisor.js`（新增）、`js/lead-sheet.js`（新增）、`js/ear-trainer.js`、`js/audio-engine.js`、`js/app.js`、`index.html`、`css/style.css`、`tests/run-tests.mjs`、`README.md`
 - **任务清单**：
-  - [ ] **智能和声走向与替代推荐（`js/harmony-advisor.js`）**：复用 `创作编曲` 现有和弦库面板新增「智能推荐」选项卡（零额外占屏），针对当前选中小节智能推荐常见下一和弦、副属离调（`V7/x`）、爵士三全音替代（`bII7`）与同主音大小调借用（`iv / bVI / bVII`），支持一键试听、拖拽与双击填入。
-  - [ ] **极简和弦谱导出与打印（`js/lead-sheet.js`）**：在 `创作编曲` 一键打开干净标准的 Lead Sheet 和弦谱视图（含曲名、调性、拍号、BPM、段落标记与小节线，支持暗色谱架预览与白底打印 / 存为 PDF）。
-  - [ ] **`盲听练耳` 进阶子题型扩展**：在 `盲听练耳` 面板内新增题型切换（`和弦进行闯关` / `单和弦色彩辨析` / `音程与调式色彩盲听`），覆盖 `maj7 / 7 / m7 / m7b5 / dim7 / 7#9 / sus4` 等核心电吉他色彩听辨。
-  - [ ] 完成全套单元测试与四大工作区全量浏览器回归验收，更新 `ROADMAP.md` 与 `README.md` 并推送至 `origin/main`。
-- **提交记录**：_待完成_
+  - [x] **智能和声走向与替代推荐（`js/harmony-advisor.js`）**：复用 `创作编曲` 现有和弦库面板新增「智能推荐」选项卡（零额外占屏），针对当前选中小节智能推荐常见下一和弦、副属离调（`V7/x`）、爵士三全音替代（`bII7`）与同主音大小调借用（`iv / bVI / bVII`），支持一键试听、拖拽与双击填入。
+  - [x] **极简和弦谱导出与打印（`js/lead-sheet.js`）**：在 `创作编曲` 一键打开干净标准的 Lead Sheet 和弦谱视图（含曲名、调性、拍号、BPM、段落标记与小节线，支持暗色谱架预览与白底打印 / 存为 PDF）。
+  - [x] **`盲听练耳` 进阶子题型扩展**：在 `盲听练耳` 面板内新增题型切换（`和弦进行闯关` / `单和弦色彩辨析` / `音程与调式色彩盲听`），覆盖 `maj7 / 7 / m7 / m7b5 / dim7 / 7#9 / sus4` 等核心电吉他色彩听辨。
+  - [x] 完成全套单元测试与四大工作区全量浏览器回归验收，更新 `ROADMAP.md` 与 `README.md` 并推送至 `origin/main`。
+- **提交记录**：已完成并推送至 `origin/main`（Phase 7 智能和声推荐助手、可打印和弦谱 Lead Sheet 与三模式盲听练耳）

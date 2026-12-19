@@ -6,7 +6,7 @@
   <title>Transistor Backing Studio · 电吉他 Solo 伴奏工作站</title>
   <meta name="description" content="网页版电吉他 Solo 伴奏生成工作站：支持自定义和弦进行转译、拖拽编曲、16小节多轨时间轴、钢琴/民谣吉他/贝斯/架子鼓伴奏与动态指板音阶提示。" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231C1E22'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23E59A3B' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23E05246'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css?v=7" />
+  <link rel="stylesheet" href="css/style.css?v=81" />
 </head>
 <body>
   <div class="studio-shell">
@@ -187,6 +187,7 @@
           <div class="daw-header-actions">
             <span class="daw-hint">拖拽和弦到小节/节拍 · 双击直接输入</span>
             <button id="btn-export-midi" class="btn btn-sm" type="button" title="导出标准多轨 MIDI (.mid) 文件（含钢琴/吉他/贝斯/GM 10通道鼓轨与速度拍号）">导出 MIDI</button>
+            <button id="btn-lead-sheet" class="btn btn-sm" type="button" title="打开极简标准和弦谱预览（支持暗色谱架与白底打印 / 存为 PDF）">和弦谱 / 打印</button>
             <button id="btn-share-url" class="btn btn-sm" type="button" title="将当前和弦进行与风格配置编码为免后端分享链接并复制">分享链接</button>
           </div>
         </div>
@@ -290,6 +291,7 @@
             <div id="palette-mode-switch" class="segmented-ctrl">
               <button type="button" class="seg-btn active" data-pmode="root">按根音</button>
               <button type="button" class="seg-btn" data-pmode="diatonic">顺阶和弦</button>
+              <button type="button" class="seg-btn" data-pmode="advisor">智能推荐</button>
             </div>
           </div>
 
@@ -593,12 +595,20 @@
     <!-- Mode 4: Ear Training -->
     <section id="mode-panel-ear" class="mode-panel hidden" data-mode-panel="ear" aria-label="盲听练耳工作区">
       <div class="ear-stage-card">
-        <div class="panel-header">
+        <div class="ear-mode-header-row">
           <div class="daw-title">
-            <h2 class="panel-title">和弦进行盲听闯关</h2>
+            <h2 id="ear-mode-title" class="panel-title">和弦进行盲听闯关</h2>
             <span id="ear-key-badge" class="sample-badge is-ready">调性参考：A 小调</span>
             <span id="ear-streak-badge" class="sample-badge">连胜 0 · 已解 0 题</span>
           </div>
+          <div id="ear-mode-switch" class="segmented-ctrl" role="group" aria-label="练耳题型切换">
+            <button type="button" class="seg-btn active" data-ear-mode="progression">和弦进行闯关</button>
+            <button type="button" class="seg-btn" data-ear-mode="chord-color">单和弦色彩</button>
+            <button type="button" class="seg-btn" data-ear-mode="interval-scale">音程与调式</button>
+          </div>
+        </div>
+
+        <div class="panel-header">
           <div class="ear-controls-toolbar">
             <select id="ear-difficulty" class="select-ctrl select-xs" aria-label="盲听难度">
               <option value="triads">顺阶三和弦</option>
@@ -609,6 +619,7 @@
               <option value="4" selected>4 小节</option>
               <option value="8">8 小节</option>
             </select>
+            <select id="ear-subtype" class="select-ctrl select-xs hidden" aria-label="练耳子模式"></select>
             <button id="btn-ear-new" class="btn btn-primary btn-sm" type="button">出新题</button>
             <button id="btn-ear-play" class="btn btn-sm" type="button">▶ 播放盲听</button>
             <button id="btn-ear-tonic" class="btn btn-sm" type="button" title="试听当前调性主和弦作为听觉基准">♪ 听主和弦</button>
@@ -618,6 +629,7 @@
         </div>
 
         <div id="ear-chord-strip" class="chord-stream-grid ear-masked"></div>
+        <div id="ear-single-prompt" class="ear-prompt-card-single hidden" aria-live="polite"></div>
 
         <div class="ear-answer-section">
           <div id="ear-prompt-label" class="palette-tip">单击上方小节卡片切换作答目标，点击下方候选和弦作答：</div>
@@ -629,20 +641,40 @@
     </section>
   </div>
 
+  <!-- Phase 7: Printable Lead Sheet Modal -->
+  <div id="lead-sheet-modal" class="lead-sheet-modal hidden" role="dialog" aria-modal="true" aria-label="极简和弦谱预览与打印">
+    <div class="lead-sheet-dialog">
+      <div class="lead-sheet-toolbar">
+        <div class="daw-title">
+          <span>和弦谱预览 (Lead Sheet)</span>
+          <span class="daw-hint">暗色谱架 / 白底打印 / PDF 导出</span>
+        </div>
+        <div class="dsl-btn-row">
+          <button id="btn-leadsheet-theme" class="btn btn-sm" type="button">切换白底打印纸</button>
+          <button id="btn-leadsheet-print" class="btn btn-primary btn-sm" type="button">打印 / 存为 PDF</button>
+          <button id="btn-leadsheet-close" class="btn btn-sm" type="button">关闭</button>
+        </div>
+      </div>
+      <div id="lead-sheet-viewport"></div>
+    </div>
+  </div>
+
   <div id="studio-toast" class="studio-toast" role="status" aria-live="polite"></div>
 
-  <script src="js/chords.js?v=7"></script>
-  <script src="js/song-form.js?v=71"></script>
-  <script src="js/patterns.js?v=7"></script>
-  <script src="js/audio-engine.js?v=7"></script>
-  <script src="js/fretboard.js?v=7"></script>
-  <script src="js/storage.js?v=7"></script>
-  <script src="js/speed-trainer.js?v=7"></script>
-  <script src="js/guitar-rig.js?v=7"></script>
-  <script src="js/recorder.js?v=7"></script>
-  <script src="js/midi-export.js?v=7"></script>
-  <script src="js/ear-trainer.js?v=7"></script>
-  <script src="js/workspace-modes.js?v=7"></script>
-  <script src="js/app.js?v=71"></script>
+  <script src="js/chords.js?v=8"></script>
+  <script src="js/song-form.js?v=8"></script>
+  <script src="js/harmony-advisor.js?v=81"></script>
+  <script src="js/lead-sheet.js?v=8"></script>
+  <script src="js/patterns.js?v=8"></script>
+  <script src="js/audio-engine.js?v=8"></script>
+  <script src="js/fretboard.js?v=8"></script>
+  <script src="js/storage.js?v=8"></script>
+  <script src="js/speed-trainer.js?v=8"></script>
+  <script src="js/guitar-rig.js?v=8"></script>
+  <script src="js/recorder.js?v=8"></script>
+  <script src="js/midi-export.js?v=8"></script>
+  <script src="js/ear-trainer.js?v=8"></script>
+  <script src="js/workspace-modes.js?v=8"></script>
+  <script src="js/app.js?v=8"></script>
 </body>
 </html>

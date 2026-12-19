@@ -1394,6 +1394,125 @@ test('SongForm integrates cleanly with WorkspaceModes stream badges, MIDI sectio
   assert.equal(decoded.data.transpiled.mainBars, 6);
 });
 
+test('HarmonyAdvisor recommends functional, secondary dominant, tritone sub, and modal interchange chords', () => {
+  const HarmonyAdvisor = require('../js/harmony-advisor.js');
+
+  const majorRec = HarmonyAdvisor.getRecommendations({
+    currentChord: 'Dm7',
+    nextChord: 'G7',
+    songKey: { root: 'C', mode: 'major' },
+    genre: 'jazz'
+  }, Chords);
+  assert.ok(majorRec.contextLabel.includes('C 大调'));
+  assert.ok(majorRec.items.some((i) => i.category === 'functional' && i.symbol === 'G7'));
+  assert.ok(majorRec.items.some((i) => i.category === 'secondary' && i.roman === 'V7/G7' && i.symbol === 'D7'));
+  assert.ok(majorRec.items.some((i) => i.category === 'tritone' && i.symbol === 'Db7'));
+  assert.ok(majorRec.items.some((i) => i.category === 'modal' && i.roman === 'iv'));
+
+  const domRec = HarmonyAdvisor.getRecommendations({
+    currentChord: 'G7',
+    songKey: { root: 'C', mode: 'major' },
+    genre: 'rock'
+  }, Chords);
+  assert.ok(domRec.items.some((i) => i.category === 'tritone' && i.roman === 'SubV7' && i.symbol === 'Db7'));
+
+  const metalRec = HarmonyAdvisor.getRecommendations({
+    currentChord: 'E5',
+    songKey: { root: 'E', mode: 'minor' },
+    genre: 'metal'
+  }, Chords);
+  assert.ok(metalRec.items.some((i) => i.category === 'functional' && i.symbol.endsWith('5')));
+  assert.ok(metalRec.items.some((i) => i.category === 'modal' && i.roman === 'bIImaj7'));
+});
+
+test('LeadSheet builds multi-section models and renders dark/paper printable HTML safely', () => {
+  const LeadSheet = require('../js/lead-sheet.js');
+  const SongForm = require('../js/song-form.js');
+
+  const aBars = Chords.transpileProgression('| Am | F |', { beatsPerBar: 4, maxMainBars: 16, songKey: { root: 'A', mode: 'minor' } }).sections.main;
+  const bBars = Chords.transpileProgression('| C | E7! |', { beatsPerBar: 4, maxMainBars: 16, songKey: { root: 'A', mode: 'minor' } }).sections.main;
+  const sf = {
+    sections: {
+      A: { id: 'A', enabled: true, complexity: 2, bars: aBars },
+      B: { id: 'B', enabled: true, complexity: 4, bars: bBars },
+      C: { id: 'C', enabled: false, complexity: 3, bars: [] }
+    },
+    chain: ['A', 'A', 'B', 'A'],
+    activeSectionId: 'A'
+  };
+  const model = LeadSheet.buildLeadSheetModel({
+    customTitle: 'Rock <Stage> Demo',
+    bpm: 120,
+    beatsPerBar: 4,
+    genre: 'metal',
+    keysVoice: 'organ',
+    swingAmount: 'auto',
+    songKey: { root: 'A', mode: 'minor' },
+    introEnabled: true,
+    outroEnabled: false,
+    sections: { intro: [Chords.createEmptyBar(4, 'nc')], main: SongForm.expandMainSpecs({ songForm: sf, beatsPerBar: 4 }, Chords).map((s) => s.bar), outro: [] },
+    songForm: sf
+  });
+
+  assert.equal(model.keyLabel, 'A Minor');
+  assert.equal(model.keysVoice, 'Hammond Organ');
+  assert.ok(model.formLabel.includes('A → A → B → A'));
+  assert.equal(model.sections.length, 3); // Intro, A, B
+
+  const paperHtml = LeadSheet.renderLeadSheetHTML(model, { paperMode: true });
+  assert.ok(paperHtml.includes('is-paper'));
+  assert.ok(paperHtml.includes('Rock &lt;Stage&gt; Demo'));
+  assert.ok(paperHtml.includes('E7!'));
+  assert.ok(paperHtml.includes('is-accent'));
+  assert.ok(paperHtml.includes('×3')); // A appears 3 times in AABA
+});
+
+test('EarTrainer supports chord-color and interval-scale (intervals & modes) sub-modes with accurate grading', () => {
+  const EarTrainer = require('../js/ear-trainer.js');
+  assert.equal(EarTrainer.QUIZ_MODES.length, 3);
+  assert.equal(EarTrainer.CHORD_COLOR_POOL.length, 10);
+  assert.equal(EarTrainer.INTERVAL_POOL.length, 12);
+  assert.equal(EarTrainer.MODE_SCALE_POOL.length, 7);
+
+  let seq = 0;
+  const rng = () => {
+    const vals = [0.55, 0.25, 0.4]; // Deterministic picks
+    return vals[seq++ % vals.length];
+  };
+  const session = EarTrainer.createSession({ rng });
+
+  // 1. Chord-color quiz
+  const cState = session.generateQuestion({ root: 'A', mode: 'minor' }, { quizMode: 'chord-color', subType: 'tonic' });
+  assert.equal(cState.question.quizMode, 'chord-color');
+  assert.equal(cState.question.candidates.length, 10);
+  const cTarget = cState.question.bars[0];
+  assert.ok(cTarget.midiNotes.length >= 3);
+  const wrongColor = cState.question.candidates.find((c) => c.qualityKey !== cTarget.qualityKey).qualityKey;
+  assert.equal(session.submitGuess(0, wrongColor).correct, false);
+  const rightColor = session.submitGuess(0, cTarget.qualityKey);
+  assert.equal(rightColor.correct, true);
+  assert.equal(rightColor.completed, true);
+
+  // 2. Intervals quiz
+  const ivState = session.generateQuestion({ root: 'C', mode: 'major' }, { quizMode: 'interval-scale', subType: 'intervals' });
+  assert.equal(ivState.question.subType, 'intervals');
+  assert.equal(ivState.question.candidates.length, 12);
+  const ivTarget = ivState.question.bars[0];
+  assert.equal(ivTarget.midiNotes.length, 2);
+  assert.equal(session.submitGuess(0, ivTarget.id).correct, true);
+
+  // 3. Modes quiz
+  const modeState = session.generateQuestion({ root: 'E', mode: 'minor' }, { quizMode: 'interval-scale', subType: 'modes' });
+  assert.equal(modeState.question.subType, 'modes');
+  assert.equal(modeState.question.candidates.length, 7);
+  const mTarget = modeState.question.bars[0];
+  assert.ok(mTarget.midiNotes.length >= 7);
+  assert.ok(Number.isFinite(mTarget.droneMidi));
+  const mRes = session.submitGuess(0, mTarget.id);
+  assert.equal(mRes.correct, true);
+  assert.equal(mRes.state.stats.solvedCount, 3);
+});
+
 
 
 

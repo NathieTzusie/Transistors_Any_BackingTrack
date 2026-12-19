@@ -1522,6 +1522,75 @@
       }, now, 0.55, trackers, activeBank);
     }
 
+    function auditionNoteSequence(midiNotes, opts) {
+      const notes = Array.isArray(midiNotes) ? midiNotes.filter((n) => Number.isFinite(Number(n))).map((n) => Math.round(Number(n))) : [];
+      if (!notes.length) return;
+      const options = opts || {};
+      const ctx = ensureContext();
+      const activeBank = getActiveDecodedBank();
+      const inst = options.instrument === 'guitar' ? 'guitar' : 'piano';
+      const mode = options.mode || 'melodic';
+      const stepSec = Math.max(0.08, Number(options.stepSec) || 0.34);
+      const durBeats = Math.max(0.3, Number(options.durBeats) || 1.1);
+      const secPerBeat = 0.55;
+      const baseWhen = ctx.currentTime + 0.02;
+
+      if (options.droneMidi !== null && options.droneMidi !== undefined && Number.isFinite(Number(options.droneMidi))) {
+        const totalDroneBeats = Math.max(1.8, ((notes.length * stepSec) + 0.6) / secPerBeat);
+        scheduleEventOnBus(ctx, buses, {
+          instrument: 'piano',
+          notes: [Math.round(Number(options.droneMidi))],
+          durationBeats: totalDroneBeats,
+          velocity: 0.24,
+          articulation: 'pad'
+        }, baseWhen, secPerBeat, trackers, activeBank);
+      }
+
+      if (mode === 'harmonic') {
+        scheduleEventOnBus(ctx, buses, {
+          instrument: inst,
+          notes,
+          durationBeats: Math.max(1.6, durBeats),
+          velocity: 0.66,
+          articulation: inst === 'guitar' ? 'strumDown' : 'pad'
+        }, baseWhen, secPerBeat, trackers, activeBank);
+        return;
+      }
+
+      if (mode === 'arpeggioThenBlock') {
+        const arpStep = Math.max(0.09, options.stepSec || 0.16);
+        notes.forEach((midi, idx) => {
+          scheduleEventOnBus(ctx, buses, {
+            instrument: inst,
+            notes: [midi],
+            durationBeats: 1.5,
+            velocity: 0.56,
+            articulation: inst === 'guitar' ? 'arp' : 'pad'
+          }, baseWhen + idx * arpStep, secPerBeat, trackers, activeBank);
+        });
+        const blockWhen = baseWhen + notes.length * arpStep + 0.26;
+        scheduleEventOnBus(ctx, buses, {
+          instrument: inst,
+          notes,
+          durationBeats: 2.2,
+          velocity: 0.64,
+          articulation: inst === 'guitar' ? 'strumDown' : 'pad'
+        }, blockWhen, secPerBeat, trackers, activeBank);
+        return;
+      }
+
+      // Default 'melodic': play notes sequentially
+      notes.forEach((midi, idx) => {
+        scheduleEventOnBus(ctx, buses, {
+          instrument: inst,
+          notes: [midi],
+          durationBeats: durBeats,
+          velocity: idx === 0 ? 0.68 : 0.62,
+          articulation: inst === 'guitar' ? 'arp' : 'pad'
+        }, baseWhen + idx * stepSec, secPerBeat, trackers, activeBank);
+      });
+    }
+
     // Export full arrangement (Intro + Main + Outro) to 16-bit PCM WAV Blob
     async function exportWav(state) {
       const arranged = Patterns.generateTimelineEvents(state);
@@ -1614,6 +1683,7 @@
       preloadSamples,
       getVisualPosition,
       auditionChord,
+      auditionNoteSequence,
       exportWav,
       setCallbacks(cb) {
         callbacks = Object.assign(callbacks, cb || {});

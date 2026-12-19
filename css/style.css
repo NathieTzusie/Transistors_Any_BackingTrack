@@ -60,6 +60,10 @@ button {
   cursor: pointer;
 }
 
+.hidden {
+  display: none !important;
+}
+
 /* Studio Shell */
 .studio-shell {
   max-width: 1520px;
@@ -2396,6 +2400,313 @@ button {
 .stream-form-badge.is-sec-c {
   background: rgba(224, 82, 70, 0.2);
   color: #F6A49D;
+}
+
+/* Phase 7: Harmony Advisor chips, Lead Sheet Modal & Print stylesheet */
+.advisor-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+}
+
+.advisor-context-label {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-right: 4px;
+}
+
+.chord-chip.is-advisor-sec {
+  border-color: rgba(229, 154, 59, 0.45);
+}
+
+.chord-chip.is-advisor-tri {
+  border-color: rgba(224, 82, 70, 0.45);
+}
+
+.chord-chip.is-advisor-mod {
+  border-color: rgba(62, 168, 156, 0.45);
+}
+
+.ear-mode-header-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.ear-prompt-card-single {
+  background: var(--bg-inset);
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 20px 24px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.ear-prompt-card-single.is-correct {
+  border-color: rgba(62, 168, 156, 0.72);
+  background: rgba(62, 168, 156, 0.1);
+}
+
+.ear-prompt-card-single.is-wrong {
+  border-color: rgba(224, 82, 70, 0.72);
+  background: rgba(224, 82, 70, 0.1);
+}
+
+.ear-single-symbol {
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--amber);
+}
+
+.ear-single-sub {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.lead-sheet-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 9, 11, 0.82);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 28px 16px;
+  overflow-y: auto;
+  z-index: 80;
+}
+
+.lead-sheet-modal.hidden {
+  display: none !important;
+}
+
+.lead-sheet-dialog {
+  width: min(920px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lead-sheet-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+
+.lead-sheet-doc {
+  background: #1C1E22;
+  color: #EAE6DF;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  padding: 28px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.lead-sheet-doc.is-paper {
+  background: #FFFFFF;
+  color: #16181D;
+  border-color: #D0D4DC;
+}
+
+.ls-doc-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px 18px;
+  padding-bottom: 14px;
+  border-bottom: 2px solid rgba(229, 154, 59, 0.55);
+}
+
+.lead-sheet-doc.is-paper .ls-doc-header {
+  border-bottom-color: #16181D;
+}
+
+.ls-doc-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.ls-doc-form {
+  margin-top: 4px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  opacity: 0.78;
+}
+
+.ls-doc-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  opacity: 0.85;
+}
+
+.ls-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.ls-section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.ls-section-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--amber);
+}
+
+.lead-sheet-doc.is-paper .ls-section-title {
+  color: #16181D;
+}
+
+.ls-section-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid currentColor;
+  opacity: 0.72;
+}
+
+.ls-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1.5px solid rgba(255, 255, 255, 0.22);
+  border-left: 1.5px solid rgba(255, 255, 255, 0.22);
+}
+
+.lead-sheet-doc.is-paper .ls-grid {
+  border-top-color: #16181D;
+  border-left-color: #16181D;
+}
+
+.ls-bar {
+  min-height: 68px;
+  padding: 6px 10px 10px;
+  border-right: 1.5px solid rgba(255, 255, 255, 0.22);
+  border-bottom: 1.5px solid rgba(255, 255, 255, 0.22);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.lead-sheet-doc.is-paper .ls-bar {
+  border-right-color: #16181D;
+  border-bottom-color: #16181D;
+}
+
+.ls-bar-num {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  opacity: 0.55;
+}
+
+.ls-bar-chords {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-around;
+  gap: 6px;
+}
+
+.ls-chord {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.ls-chord.is-muted {
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.52;
+}
+
+.ls-chord.is-accent {
+  color: #F4C47C;
+}
+
+.lead-sheet-doc.is-paper .ls-chord.is-accent {
+  color: #9A4C00;
+  text-decoration: underline;
+}
+
+.ls-doc-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 11px;
+  opacity: 0.6;
+}
+
+.lead-sheet-doc.is-paper .ls-doc-footer {
+  border-top-color: #D0D4DC;
+}
+
+@media print {
+  body {
+    background: #FFFFFF !important;
+    color: #000000 !important;
+  }
+  .studio-shell,
+  .studio-toast,
+  .lead-sheet-toolbar {
+    display: none !important;
+  }
+  .lead-sheet-modal {
+    position: static !important;
+    display: block !important;
+    background: #FFFFFF !important;
+    padding: 0 !important;
+  }
+  .lead-sheet-dialog {
+    width: 100% !important;
+  }
+  .lead-sheet-doc {
+    background: #FFFFFF !important;
+    color: #000000 !important;
+    border: none !important;
+    padding: 0 !important;
+  }
+  .ls-doc-header {
+    border-bottom-color: #000000 !important;
+  }
+  .ls-section-title,
+  .ls-chord.is-accent {
+    color: #000000 !important;
+  }
+  .ls-grid,
+  .ls-bar {
+    border-color: #000000 !important;
+  }
 }
 
 @media (max-width: 1020px) {

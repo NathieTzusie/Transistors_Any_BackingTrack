@@ -9,6 +9,50 @@
     { id: 'secondary', name: '含副属离调和弦' }
   ];
 
+  const QUIZ_MODES = [
+    { id: 'progression',    name: '和弦进行闯关' },
+    { id: 'chord-color',    name: '单和弦色彩辨析' },
+    { id: 'interval-scale', name: '音程与调式盲听' }
+  ];
+
+  const CHORD_COLOR_POOL = [
+    { qualityKey: 'maj7',  label: 'maj7',  role: '大七 · 梦幻明亮', formula: '1 - 3 - 5 - 7',   intervals: [0, 4, 7, 11],    soloTip: 'Ionian / Lydian 大调色彩' },
+    { qualityKey: '7',     label: '7',     role: '属七 · 蓝调推力', formula: '1 - 3 - 5 - b7',  intervals: [0, 4, 7, 10],    soloTip: 'Mixolydian 或大小五声混合' },
+    { qualityKey: 'm7',    label: 'm7',    role: '小七 · 温暖丝滑', formula: '1 - b3 - 5 - b7', intervals: [0, 3, 7, 10],    soloTip: 'Dorian / Aeolian / 小调五声' },
+    { qualityKey: 'm7b5',  label: 'm7b5',  role: '半减七 · 暗涌',   formula: '1 - b3 - b5 - b7', intervals: [0, 3, 6, 10],   soloTip: 'Locrian 或小调 ii-V 过渡' },
+    { qualityKey: 'dim7',  label: 'dim7',  role: '减七 · 悬疑对称', formula: '1 - b3 - b5 - bb7', intervals: [0, 3, 6, 9],   soloTip: '减音阶 (每小三度对称循环)' },
+    { qualityKey: '7#9',   label: '7#9',   role: 'Hendrix 张力属七', formula: '1 - 3 - 5 - b7 - #9', intervals: [0, 4, 7, 10, 15], soloTip: 'Altered 或小调五声硬碰大三度' },
+    { qualityKey: 'sus4',  label: 'sus4',  role: '挂四 · 悬浮未决', formula: '1 - 4 - 5',       intervals: [0, 5, 7],        soloTip: '突出四音解决到三音的张力' },
+    { qualityKey: 'aug7',  label: 'aug7',  role: '增七 · 全音漂浮', formula: '1 - 3 - #5 - b7', intervals: [0, 4, 8, 10],    soloTip: 'Whole-Tone 全音阶色彩' },
+    { qualityKey: 'add9',  label: 'add9',  role: '加九 · 通透清亮', formula: '1 - 3 - 5 - 9',   intervals: [0, 4, 7, 14],    soloTip: '流行分解和弦与开放弦色彩' },
+    { qualityKey: 'm9',    label: 'm9',    role: '小九 · Neo-Soul', formula: '1 - b3 - 5 - b7 - 9', intervals: [0, 3, 7, 10, 14], soloTip: 'Dorian 九音长延音旋律' }
+  ];
+
+  const INTERVAL_POOL = [
+    { id: 'm2', label: 'm2', role: '小二度 (1半音)', formula: '大白鲨 / Phrygian 张力', semitones: 1 },
+    { id: 'M2', label: 'M2', role: '大二度 (2半音)', formula: '全音级进', semitones: 2 },
+    { id: 'm3', label: 'm3', role: '小三度 (3半音)', formula: '小调五声起点', semitones: 3 },
+    { id: 'M3', label: 'M3', role: '大三度 (4半音)', formula: '大三和弦明亮核心', semitones: 4 },
+    { id: 'P4', label: 'P4', role: '纯四度 (5半音)', formula: '吉他邻弦标准调弦', semitones: 5 },
+    { id: 'b5', label: 'b5', role: '三全音 (6半音)', formula: 'Blues 灵魂音 / 恶魔音程', semitones: 6 },
+    { id: 'P5', label: 'P5', role: '纯五度 (7半音)', formula: '强力和弦 Power Chord', semitones: 7 },
+    { id: 'm6', label: 'm6', role: '小六度 (8半音)', formula: '抒情/悲伤大跳', semitones: 8 },
+    { id: 'M6', label: 'M6', role: '大六度 (9半音)', formula: 'Dorian 明亮特色', semitones: 9 },
+    { id: 'm7', label: 'm7', role: '小七度 (10半音)', formula: '属七 / 小七骨干', semitones: 10 },
+    { id: 'M7', label: 'M7', role: '大七度 (11半音)', formula: '半音倾向导音', semitones: 11 },
+    { id: 'P8', label: 'P8', role: '纯八度 (12半音)', formula: '同音八度共鸣', semitones: 12 }
+  ];
+
+  const MODE_SCALE_POOL = [
+    { id: 'ionian',      label: 'Ionian',       role: '自然大调',      formula: '1 - 2 - 3 - 4 - 5 - 6 - 7',   intervals: [0, 2, 4, 5, 7, 9, 11, 12], soloTip: '明朗稳定，适合大调主和弦' },
+    { id: 'dorian',      label: 'Dorian',       role: '多利亚 (大六)', formula: '1 - 2 - b3 - 4 - 5 - 6 - b7', intervals: [0, 2, 3, 5, 7, 9, 10, 12], soloTip: 'Funk / Santana 小调感，大六度是关键特征' },
+    { id: 'phrygianDom', label: 'Phrygian Dom', role: '弗里吉亚属',    formula: '1 - b2 - 3 - 4 - 5 - b6 - b7', intervals: [0, 1, 4, 5, 7, 8, 10, 12], soloTip: '金属 / 西班牙异域色彩，突出 b2→3 增二度' },
+    { id: 'lydian',      label: 'Lydian',       role: '利底亚 (#4)',   formula: '1 - 2 - 3 - #4 - 5 - 6 - 7',  intervals: [0, 2, 4, 6, 7, 9, 11, 12], soloTip: '空灵电影感，Vai / Satriani 最爱 #4' },
+    { id: 'mixolydian',  label: 'Mixolydian',   role: '混合利底亚',    formula: '1 - 2 - 3 - 4 - 5 - 6 - b7',  intervals: [0, 2, 4, 5, 7, 9, 10, 12], soloTip: '经典摇滚/属七和弦大调色彩，b7 柔和收束' },
+    { id: 'aeolian',     label: 'Aeolian',      role: '自然小调',      formula: '1 - 2 - b3 - 4 - 5 - b6 - b7', intervals: [0, 2, 3, 5, 7, 8, 10, 12], soloTip: '流行/摇滚叙事小调基底，b6 带有忧郁感' },
+    { id: 'minorBlues',  label: 'Blues Scale',  role: '小调布鲁斯',    formula: '1 - b3 - 4 - b5 - 5 - b7',    intervals: [0, 3, 5, 6, 7, 10, 12],    soloTip: 'b5 蓝调经过音适合推弦滑音与速弹 Lick' }
+  ];
+
   // Candidate chord definitions relative to tonic (semitone offset + qualityKey)
   const CANDIDATE_SPECS = {
     major: {
@@ -259,11 +303,28 @@
     return a.type === b.type && a.rootPc === b.rootPc && a.qualityKey === b.qualityKey;
   }
 
+  function normalizeQuizMode(m) {
+    return (m === 'chord-color' || m === 'interval-scale') ? m : 'progression';
+  }
+
+  function normalizeSubType(quizMode, sub) {
+    if (quizMode === 'chord-color') {
+      return sub === 'random' ? 'random' : 'tonic';
+    }
+    if (quizMode === 'interval-scale') {
+      return sub === 'modes' ? 'modes' : 'intervals';
+    }
+    return 'default';
+  }
+
   function createSession(opts) {
     const options = opts || {};
     const rng = typeof options.rng === 'function' ? options.rng : Math.random;
 
+    const initialMode = normalizeQuizMode(options.quizMode || 'progression');
     const config = {
+      quizMode: initialMode,
+      subType: normalizeSubType(initialMode, options.subType),
       difficulty: normalizeDifficulty(options.difficulty || 'triads'),
       barCount: normalizeBarCount(options.barCount || 4)
     };
@@ -283,6 +344,7 @@
     let hadMistake = false;
     let loopBarIndex = null;
     let lastDsl = '';
+    let lastPromptId = '';
 
     function pickTemplateIndex(len, excludeIdx) {
       if (len <= 1) return 0;
@@ -294,6 +356,12 @@
 
     function configure(patch) {
       if (!patch || typeof patch !== 'object') return Object.assign({}, config);
+      if (patch.quizMode !== undefined) {
+        config.quizMode = normalizeQuizMode(patch.quizMode);
+        config.subType = normalizeSubType(config.quizMode, patch.subType !== undefined ? patch.subType : config.subType);
+      } else if (patch.subType !== undefined) {
+        config.subType = normalizeSubType(config.quizMode, patch.subType);
+      }
       if (patch.difficulty !== undefined) config.difficulty = normalizeDifficulty(patch.difficulty);
       if (patch.barCount !== undefined) config.barCount = normalizeBarCount(patch.barCount);
       return Object.assign({}, config);
@@ -309,12 +377,155 @@
       loopBarIndex = null;
     }
 
+    function generateChordColorQuestion(safeKey) {
+      const preferFlat = Chords.keyPrefersFlat(safeKey);
+      const baseRootPc = config.subType === 'random'
+        ? Math.floor(rng() * 12) % 12
+        : Math.max(0, Chords.parseNoteName(safeKey.root));
+      const rootName = Chords.pcToName(baseRootPc, preferFlat);
+      const prevIdx = CHORD_COLOR_POOL.findIndex((c) => c.qualityKey === lastPromptId);
+      const pickIdx = pickTemplateIndex(CHORD_COLOR_POOL.length, prevIdx);
+      const chosen = CHORD_COLOR_POOL[pickIdx];
+      lastPromptId = chosen.qualityKey;
+
+      const baseMidi = 60 + baseRootPc;
+      const rootMidi = baseMidi > 67 ? baseMidi - 12 : baseMidi;
+      const midiNotes = chosen.intervals.map((iv) => rootMidi + iv);
+      const symbol = rootName + chosen.label;
+
+      const candidates = CHORD_COLOR_POOL.map((c) => ({
+        id: c.qualityKey,
+        qualityKey: c.qualityKey,
+        symbol: c.label,
+        roman: c.formula,
+        role: c.role
+      }));
+
+      question = {
+        quizMode: 'chord-color',
+        subType: config.subType,
+        songKey: safeKey,
+        difficulty: config.difficulty,
+        barCount: 1,
+        bars: [{
+          barIndex: 0,
+          id: chosen.qualityKey,
+          qualityKey: chosen.qualityKey,
+          symbol,
+          label: chosen.label,
+          roman: chosen.formula,
+          role: chosen.role,
+          formula: chosen.formula,
+          soloTip: chosen.soloTip,
+          rootName,
+          midiNotes,
+          droneMidi: null
+        }],
+        candidates,
+        dsl: `| ${symbol} |`,
+        isCustomSynced: false
+      };
+      resetAttemptState(1);
+      return getState();
+    }
+
+    function generateIntervalOrScaleQuestion(safeKey) {
+      const keyRootPc = Math.max(0, Chords.parseNoteName(safeKey.root));
+      const rootMidi = 60 + keyRootPc > 67 ? 48 + keyRootPc : 60 + keyRootPc;
+
+      if (config.subType === 'modes') {
+        const prevIdx = MODE_SCALE_POOL.findIndex((m) => m.id === lastPromptId);
+        const pickIdx = pickTemplateIndex(MODE_SCALE_POOL.length, prevIdx);
+        const chosen = MODE_SCALE_POOL[pickIdx];
+        lastPromptId = chosen.id;
+
+        const midiNotes = chosen.intervals.map((iv) => rootMidi + iv);
+        const droneMidi = rootMidi - 12;
+        const candidates = MODE_SCALE_POOL.map((m) => ({
+          id: m.id,
+          symbol: m.label,
+          roman: m.role,
+          role: m.formula
+        }));
+
+        question = {
+          quizMode: 'interval-scale',
+          subType: 'modes',
+          songKey: safeKey,
+          difficulty: config.difficulty,
+          barCount: 1,
+          bars: [{
+            barIndex: 0,
+            id: chosen.id,
+            symbol: chosen.label,
+            roman: chosen.role,
+            role: chosen.role,
+            formula: chosen.formula,
+            soloTip: chosen.soloTip,
+            midiNotes,
+            droneMidi
+          }],
+          candidates,
+          dsl: '',
+          isCustomSynced: false
+        };
+        resetAttemptState(1);
+        return getState();
+      }
+
+      // Intervals mode
+      const prevIdx = INTERVAL_POOL.findIndex((iv) => iv.id === lastPromptId);
+      const pickIdx = pickTemplateIndex(INTERVAL_POOL.length, prevIdx);
+      const chosen = INTERVAL_POOL[pickIdx];
+      lastPromptId = chosen.id;
+
+      const midiNotes = [rootMidi, rootMidi + chosen.semitones];
+      const candidates = INTERVAL_POOL.map((iv) => ({
+        id: iv.id,
+        symbol: iv.label,
+        roman: iv.role,
+        role: iv.formula
+      }));
+
+      question = {
+        quizMode: 'interval-scale',
+        subType: 'intervals',
+        songKey: safeKey,
+        difficulty: config.difficulty,
+        barCount: 1,
+        bars: [{
+          barIndex: 0,
+          id: chosen.id,
+          symbol: chosen.label,
+          roman: chosen.role,
+          role: chosen.role,
+          formula: chosen.formula,
+          soloTip: `相距 ${chosen.semitones} 个半音（${chosen.formula}）`,
+          midiNotes,
+          droneMidi: null
+        }],
+        candidates,
+        dsl: '',
+        isCustomSynced: false
+      };
+      resetAttemptState(1);
+      return getState();
+    }
+
     function generateQuestion(songKey, overrideCfg) {
       if (overrideCfg) configure(overrideCfg);
       const safeKey = {
         root: (songKey && songKey.root) || 'A',
         mode: (songKey && songKey.mode === 'minor') ? 'minor' : 'major'
       };
+
+      if (config.quizMode === 'chord-color') {
+        return generateChordColorQuestion(safeKey);
+      }
+      if (config.quizMode === 'interval-scale') {
+        return generateIntervalOrScaleQuestion(safeKey);
+      }
+
       const candidates = buildCandidatePool(safeKey, config.difficulty);
       const byRoman = new Map(candidates.map((c) => [c.roman, c]));
       const list = TEMPLATES[safeKey.mode][config.difficulty];
@@ -345,6 +556,8 @@
       });
 
       question = {
+        quizMode: 'progression',
+        subType: 'default',
         songKey: safeKey,
         difficulty: config.difficulty,
         barCount: bars.length,
@@ -391,6 +604,8 @@
       });
 
       question = {
+        quizMode: 'progression',
+        subType: 'default',
         songKey: safeKey,
         difficulty: config.difficulty,
         barCount: bars.length,
@@ -426,7 +641,7 @@
       return null;
     }
 
-    function submitGuess(barIndex, candidateSymbol) {
+    function submitGuess(barIndex, candidateValue) {
       if (!question || !question.bars.length) {
         return { correct: false, completed: false, revealed, state: getState() };
       }
@@ -434,11 +649,20 @@
         ? Math.max(0, Math.min(question.bars.length - 1, Math.round(Number(barIndex) || 0)))
         : selectedBarIndex;
       const target = question.bars[idx];
-      const correct = chordsMatch(candidateSymbol, target.symbol, question.songKey);
+      let correct;
+      if (question.quizMode === 'chord-color') {
+        const g = String(candidateValue || '').trim();
+        correct = g === target.qualityKey || g === target.id || g === target.label || g === target.symbol;
+      } else if (question.quizMode === 'interval-scale') {
+        const g = String(candidateValue || '').trim();
+        correct = g === target.id || g === target.symbol;
+      } else {
+        correct = chordsMatch(candidateValue, target.symbol, question.songKey);
+      }
 
       if (correct) {
         barResults[idx] = 'correct';
-        guesses[idx] = target.symbol;
+        guesses[idx] = target.label || target.symbol;
 
         const allSolved = barResults.every((r) => r === 'correct');
         if (allSolved) {
@@ -465,7 +689,7 @@
         }
       } else {
         barResults[idx] = 'wrong';
-        guesses[idx] = candidateSymbol;
+        guesses[idx] = candidateValue;
         hadMistake = true;
         stats.streak = 0;
         selectedBarIndex = idx;
@@ -497,7 +721,9 @@
 
     function getState() {
       const romanFormula = question
-        ? question.bars.map((b) => b.roman).join(' → ')
+        ? (question.quizMode === 'progression'
+          ? question.bars.map((b) => b.roman).join(' → ')
+          : ((question.bars[0] && question.bars[0].formula) || ''))
         : '';
       return {
         config: Object.assign({}, config),
@@ -534,6 +760,10 @@
 
   const EarTrainerAPI = {
     DIFFICULTIES,
+    QUIZ_MODES,
+    CHORD_COLOR_POOL,
+    INTERVAL_POOL,
+    MODE_SCALE_POOL,
     buildCandidatePool,
     analyzeChordInKey,
     chordsMatch,
