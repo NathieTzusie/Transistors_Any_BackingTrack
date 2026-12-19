@@ -100,3 +100,37 @@
   - [x] **新增 `6/8` 慢速布鲁斯（Slow Blues）节拍与律动支持**。
   - [x] 完成全套单元测试与四模式全量浏览器回归验收，更新 `ROADMAP.md` 与 `README.md` 并推送至 `origin/main`。
 - **提交记录**：已完成并推送至 `origin/main`（Phase 4 盲听练耳闯关、多轨 MIDI 导出、免后端 URL 分享与 6/8 慢速布鲁斯）
+
+---
+
+### [ ] Phase 5：伴奏音乐性与电吉他曲风扩展（Metal & Neo-Soul / 键盘音色 / 齐奏停顿 & 抢拍 / Swing 摇摆度）
+- **涉及文件**：`js/chords.js`、`js/patterns.js`、`js/audio-engine.js`、`js/midi-export.js`、`js/storage.js`、`js/workspace-modes.js`、`js/app.js`、`index.html`、`css/style.css`、`tests/run-tests.mjs`
+- **任务清单**：
+  - [ ] **新增电吉他核心曲风**：扩展 `Hard Rock / Metal`（强力和弦闷音 Palm-Mute 推进、双踩鼓组与过门）与 `Neo-Soul / R&B`（灵动七九和弦切分、律动口袋贝斯与军鼓边击），并配套精选预设。
+  - [ ] **键盘轨音色切换（Grand Piano / Rhodes EP / Hammond Organ）**：在不增加顶栏复杂度的前提下，于钢琴轨道头内嵌紧凑音色切换器，支持原声钢琴、复古 Rhodes 电钢琴与 Hammond 风琴铺底（同步适配 Web Audio 双引擎与 MIDI GM Program 导出）。
+  - [ ] **乐队齐奏停顿（Stop-Time `!`）与八分抢拍（Anticipation `^`）**：DSL 与节拍编辑支持 `E7!`（首拍全乐队齐奏重音后留白，供吉他无伴奏 Solo 加花）与 `^Fmaj7`（提前半拍切分抢拍），并在转调、分享与大谱视图中完整保留。
+  - [ ] **摇摆度（Swing %）微调控制**：在 `创作编曲` 风格区提供 `随风格 / 直拍 0% / 轻摇摆 25% / 中度 Swing 50% / Shuffle 67% / 重度 Shuffle 80%` 律动控制。
+  - [ ] 完成单元测试与浏览器实测验收，更新 `ROADMAP.md` 并推送至 `origin/main`。
+- **提交记录**：_待完成_
+
+---
+
+### [ ] Phase 6：多段落曲式编排系统（Song Form A / B / C 段落链与动态编排）
+- **涉及文件**：`js/song-form.js`（新增）、`js/patterns.js`、`js/audio-engine.js`、`js/midi-export.js`、`js/storage.js`、`js/workspace-modes.js`、`js/app.js`、`index.html`、`css/style.css`、`tests/run-tests.mjs`
+- **任务清单**：
+  - [ ] **A / B / C 多段落独立编排**：在 `创作编曲` 时间轴头部内嵌轻量曲式栏，支持创建并编辑 `A 段（主歌）`、`B 段（副歌）`、`C 段（桥段）` 的独立和弦进行与独立复杂度档位（模拟主歌克制、副歌推高动态的真实伴奏）。
+  - [ ] **曲式串联链（Form Chain）**：支持自由组合段落播放顺序（如 `A → A → B → A`），单段落默认退化为经典 `Main` 模式，零学习成本。
+  - [ ] **全链路无缝兼容**：曲式展开自动适配实时播放、`Solo 即兴` 大谱段落徽标、`.wav` 离线渲染、`.mid` 段落 Marker 导出以及本地存储与 URL `#share=` 分享。
+  - [ ] 完成单元测试与浏览器实测验收，更新 `ROADMAP.md` 并推送至 `origin/main`。
+- **提交记录**：_待完成_
+
+---
+
+### [ ] Phase 7：智能和声推荐助手、极简和弦谱打印与进阶练耳题型
+- **涉及文件**：`js/harmony-advisor.js`（新增）、`js/lead-sheet.js`（新增）、`js/ear-trainer.js`、`js/app.js`、`index.html`、`css/style.css`、`tests/run-tests.mjs`、`README.md`
+- **任务清单**：
+  - [ ] **智能和声走向与替代推荐（`js/harmony-advisor.js`）**：复用 `创作编曲` 现有和弦库面板新增「智能推荐」选项卡（零额外占屏），针对当前选中小节智能推荐常见下一和弦、副属离调（`V7/x`）、爵士三全音替代（`bII7`）与同主音大小调借用（`iv / bVI / bVII`），支持一键试听、拖拽与双击填入。
+  - [ ] **极简和弦谱导出与打印（`js/lead-sheet.js`）**：在 `创作编曲` 一键打开干净标准的 Lead Sheet 和弦谱视图（含曲名、调性、拍号、BPM、段落标记与小节线，支持暗色谱架预览与白底打印 / 存为 PDF）。
+  - [ ] **`盲听练耳` 进阶子题型扩展**：在 `盲听练耳` 面板内新增题型切换（`和弦进行闯关` / `单和弦色彩辨析` / `音程与调式色彩盲听`），覆盖 `maj7 / 7 / m7 / m7b5 / dim7 / 7#9 / sus4` 等核心电吉他色彩听辨。
+  - [ ] 完成全套单元测试与四大工作区全量浏览器回归验收，更新 `ROADMAP.md` 与 `README.md` 并推送至 `origin/main`。
+- **提交记录**：_待完成_
