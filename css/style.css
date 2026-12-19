@@ -2053,6 +2053,144 @@ button {
   cursor: pointer;
 }
 
+/* Phase 4: Create header actions & interactive Ear Training quiz */
+.daw-header-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ear-controls-toolbar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.stream-bar-card.is-ear-target {
+  border-color: var(--amber);
+  box-shadow: inset 0 0 0 1px rgba(229, 154, 59, 0.55);
+}
+
+.stream-bar-card.is-ear-correct {
+  border-color: rgba(62, 168, 156, 0.72);
+  background: rgba(62, 168, 156, 0.11);
+}
+
+.stream-bar-card.is-ear-wrong {
+  border-color: rgba(224, 82, 70, 0.72);
+  background: rgba(224, 82, 70, 0.11);
+}
+
+.stream-ear-roman {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.stream-bar-card.is-ear-correct .stream-ear-roman {
+  color: #8FE0D6;
+}
+
+.stream-bar-card.is-ear-wrong .stream-ear-roman {
+  color: #F6A49D;
+}
+
+.ear-answer-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.ear-candidates-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ear-candidate-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 78px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease, transform 0.1s ease;
+}
+
+.ear-candidate-btn:hover:not(:disabled) {
+  border-color: var(--amber);
+  background: #2C313A;
+  transform: translateY(-1px);
+}
+
+.ear-candidate-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.ear-candidate-sym {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.ear-candidate-roman {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--amber);
+  margin-top: 1px;
+}
+
+.ear-candidate-role {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.ear-analysis-box {
+  background: var(--bg-inset);
+  border: 1px solid rgba(62, 168, 156, 0.4);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ear-analysis-formula {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 700;
+  color: #8FE0D6;
+}
+
+.ear-analysis-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ear-analysis-pill {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  padding: 3px 8px;
+}
+
 @media (max-width: 1020px) {
   .workbench-grid {
     grid-template-columns: 1fr;

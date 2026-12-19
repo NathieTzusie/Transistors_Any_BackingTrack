@@ -820,6 +820,20 @@
       beats[1] = items[0].value === 'NC' ? 'NC' : 'hold';
       beats[2] = items[1].value;
       beats[3] = items[2].value;
+    } else if (items.length === 2 && beatsPerBar === 6) {
+      beats[0] = items[0].value;
+      beats[1] = items[0].value === 'NC' ? 'NC' : 'hold';
+      beats[2] = items[0].value === 'NC' ? 'NC' : 'hold';
+      beats[3] = items[1].value;
+      beats[4] = items[1].value === 'NC' ? 'NC' : 'hold';
+      beats[5] = items[1].value === 'NC' ? 'NC' : 'hold';
+    } else if (items.length === 3 && beatsPerBar === 6) {
+      beats[0] = items[0].value;
+      beats[1] = items[0].value === 'NC' ? 'NC' : 'hold';
+      beats[2] = items[1].value;
+      beats[3] = items[1].value === 'NC' ? 'NC' : 'hold';
+      beats[4] = items[2].value;
+      beats[5] = items[2].value === 'NC' ? 'NC' : 'hold';
     } else {
       for (let i = 0; i < beatsPerBar; i++) {
         if (i < items.length) {
@@ -1151,6 +1165,9 @@
       if (beatsPerBar === 4 && b[0] && b[1] === 'hold' && b[2] && b[2] !== 'hold' && b[3] && b[3] !== 'hold') {
         return `${b[0]} ${b[2]} ${b[3]}`;
       }
+      if (beatsPerBar === 6 && b[0] && b[1] === 'hold' && b[2] === 'hold' && b[3] && b[3] !== 'hold' && b[4] === 'hold' && b[5] === 'hold') {
+        return `${b[0]} ${b[3]}`;
+      }
 
       return b.map((x) => (x === 'hold' ? '.' : (x || 'NC'))).join(' ');
     });
@@ -1247,6 +1264,20 @@
       outroEnabled: true,
       outroBars: 1,
       dsl: '| A7 | D7 | A7 | A7 |\n| D7 | D7 | A7 | A7 |\n| E7 | D7 | A7 | E7 |'
+    },
+    {
+      id: 'slow-blues-68',
+      name: '6/8 慢速布鲁斯 (A Minor Slow Blues)',
+      bpm: 112,
+      beatsPerBar: 6,
+      genre: 'blues',
+      complexity: 3,
+      songKey: { root: 'A', mode: 'minor' },
+      introEnabled: true,
+      introBars: 2,
+      outroEnabled: true,
+      outroBars: 2,
+      dsl: '| Am7 | Dm7 | Am7 | Am7 |\n| Dm7 | Dm7 | Am7 | Am7 |\n| Fmaj7 | E7#9 | Am7 Dm7 | Am7 E7#9 |'
     },
     {
       id: 'jazz-251',

@@ -8,7 +8,7 @@
   }
 
   function sanitizeBars(bars, beatsPerBar) {
-    const bpb = beatsPerBar === 3 ? 3 : 4;
+    const bpb = (beatsPerBar === 3 || beatsPerBar === 6) ? beatsPerBar : 4;
     if (!Array.isArray(bars)) return [];
     return bars.map((bar) => {
       const raw = bar && Array.isArray(bar.beats) ? bar.beats.slice(0, bpb) : [];
@@ -19,7 +19,8 @@
 
   function normalizeEntry(raw, fallbackId) {
     if (!raw || typeof raw !== 'object') return null;
-    const beatsPerBar = raw.beatsPerBar === 3 ? 3 : 4;
+    const rawBpb = Number(raw.beatsPerBar);
+    const beatsPerBar = (rawBpb === 3 || rawBpb === 6) ? rawBpb : 4;
     const mainBars = sanitizeBars(raw.sections && raw.sections.main, beatsPerBar).slice(0, 16);
     if (!mainBars.length && !raw.dsl) return null;
 
@@ -199,11 +200,135 @@
     };
   }
 
+  function utf8ToBase64Url(str) {
+    let b64;
+    if (typeof Buffer !== 'undefined' && typeof Buffer.from === 'function') {
+      b64 = Buffer.from(str, 'utf8').toString('base64');
+    } else {
+      const bytes = new TextEncoder().encode(str);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) {
+        bin += String.fromCharCode(bytes[i]);
+      }
+      b64 = btoa(bin);
+    }
+    return b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function base64UrlToUtf8(b64url) {
+    let b64 = String(b64url || '').replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4 !== 0) b64 += '=';
+    if (typeof Buffer !== 'undefined' && typeof Buffer.from === 'function') {
+      return Buffer.from(b64, 'base64').toString('utf8');
+    }
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return new TextDecoder().decode(bytes);
+  }
+
+  function getChordsApi(chordsApi) {
+    if (chordsApi) return chordsApi;
+    if (root.BackingTrack && root.BackingTrack.Chords) return root.BackingTrack.Chords;
+    if (typeof require === 'function') return require('./chords.js');
+    return null;
+  }
+
+  function encodeShareHash(state, chordsApi) {
+    const Chords = getChordsApi(chordsApi);
+    if (!state || !Chords) return '#share=';
+    const rawBpb = Number(state.beatsPerBar);
+    const payload = {
+      v: 1,
+      n: String(state.customTitle || '').slice(0, 60),
+      b: Math.max(40, Math.min(240, Math.round(Number(state.bpm) || 108))),
+      t: (rawBpb === 3 || rawBpb === 6) ? rawBpb : 4,
+      g: ['rock', 'blues', 'funk', 'jazz', 'ballad'].includes(state.genre) ? state.genre : 'rock',
+      c: Math.max(1, Math.min(5, Math.round(Number(state.complexity) || 3))),
+      kr: (state.songKey && state.songKey.root) || 'C',
+      km: (state.songKey && state.songKey.mode === 'minor') ? 'm' : 'M',
+      ie: state.introEnabled ? 1 : 0,
+      ib: [1, 2, 4].includes(Number(state.introBars)) ? Number(state.introBars) : 2,
+      oe: state.outroEnabled ? 1 : 0,
+      ob: [1, 2, 4].includes(Number(state.outroBars)) ? Number(state.outroBars) : 2,
+      d: Chords.serializeTrackToDSL(state)
+    };
+    return '#share=' + utf8ToBase64Url(JSON.stringify(payload));
+  }
+
+  function decodeShareHash(hashOrUrl, chordsApi) {
+    if (!hashOrUrl || typeof hashOrUrl !== 'string') return null;
+    const match = hashOrUrl.match(/(?:^|[#&?])share=([^&#]+)/);
+    if (!match) return null;
+
+    const Chords = getChordsApi(chordsApi);
+    if (!Chords) return { ok: false, error: '和弦转译模块未就绪' };
+
+    try {
+      const jsonText = base64UrlToUtf8(match[1]);
+      const obj = JSON.parse(jsonText);
+      if (!obj || typeof obj !== 'object' || typeof obj.d !== 'string') {
+        return { ok: false, error: '分享链接数据不完整或版本不受支持' };
+      }
+
+      const rawRoot = typeof obj.kr === 'string' && obj.kr.trim() ? obj.kr.trim() : 'C';
+      const validRoot = Chords.parseNoteName(rawRoot) >= 0 ? rawRoot : 'C';
+      const songKey = {
+        root: validRoot,
+        mode: obj.km === 'm' ? 'minor' : 'major'
+      };
+      const rawBpb = Number(obj.t);
+      const beatsPerBar = (rawBpb === 3 || rawBpb === 6) ? rawBpb : 4;
+      const transpiled = Chords.transpileProgression(obj.d, {
+        beatsPerBar,
+        defaultMainBars: 4,
+        maxMainBars: 16,
+        songKey
+      });
+      if (!transpiled || !transpiled.ok) {
+        return {
+          ok: false,
+          error: (transpiled && transpiled.errors && transpiled.errors[0]) || '分享链接中的和弦语法无效'
+        };
+      }
+
+      const introBars = [1, 2, 4].includes(Number(obj.ib)) ? Number(obj.ib) : 2;
+      const outroBars = [1, 2, 4].includes(Number(obj.ob)) ? Number(obj.ob) : 2;
+
+      return {
+        ok: true,
+        data: {
+          name: typeof obj.n === 'string' ? obj.n.trim().slice(0, 60) : '',
+          bpm: Math.max(40, Math.min(240, Math.round(Number(obj.b) || 108))),
+          beatsPerBar,
+          genre: ['rock', 'blues', 'funk', 'jazz', 'ballad'].includes(obj.g) ? obj.g : 'rock',
+          complexity: Math.max(1, Math.min(5, Math.round(Number(obj.c) || 3))),
+          songKey,
+          introEnabled: Boolean(obj.ie),
+          introBars,
+          outroEnabled: Boolean(obj.oe),
+          outroBars,
+          dsl: obj.d,
+          transpiled
+        }
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error: '无法解析分享链接：' + (err && err.message ? err.message : '编码损坏')
+      };
+    }
+  }
+
   const StorageAPI = {
     STORAGE_KEY,
     createStorage,
     suggestName,
-    normalizeEntry
+    normalizeEntry,
+    encodeShareHash,
+    decodeShareHash
   };
 
   root.BackingTrack = root.BackingTrack || {};

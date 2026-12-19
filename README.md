@@ -1,60 +1,52 @@
 # Transistor Backing Studio · 电吉他 Solo 伴奏工作站
 
-零依赖、纯浏览器运行的 GarageBand 风格电吉他 Solo 练习伴奏生成工具。打开 `index.html` 即可直接使用（支持 `file://` 本地直接打开或静态 HTTP 服务），无需安装后端或采样包。
+零构建、纯原生 HTML / CSS / JS 运行的 GarageBand 风格电吉他 Solo 练习伴奏与箱头模拟工作站。支持 GitHub Pages 静态托管与本地 HTTP 预览（无需后端服务）。
 
-## 核心功能
+## 四大减法隔离工作区（`Alt+1..4` 无缝不断音切换）
 
-1. **GarageBand 风格多轨时间轴（最高 16 小节）**
-   - 包含 **和弦轨（Chords）** 与 **四轨乐器配器**：钢琴（Piano）、民谣吉他（Acoustic Guitar）、贝斯（Bass）、架子鼓（Drums）。
-   - 每条乐器轨道支持独立 **静音（M）**、**独奏（S）**、**音量推子** 与实时触发信号灯，轨道区域内实时预览生成后的节奏与音符分布。
-   - 每个小节支持按 **小节（Bar）** 或 **节拍（Beat）** 精确定义和弦。
+1. **创作编曲 (`Create`)**：GarageBand 风格多轨时间轴（最高 16 小节）、和弦进行 DSL 转译器、拖拽和弦库、`4/4` / `3/4` / `6/8`（慢速布鲁斯）拍号、5 种风格 × 5 档复杂度、可选 Intro / Outro（默认纯鼓）、多轨 `.mid`（SMF Type 1）导出与免后端 URL `#share=` 一键分享。
+2. **Solo 即兴 (`Solo & Rig`)**：1 米外清晰可读的大字号和弦流横条、**A–B 小节局部循环**（下拉或 `Shift+单击/拖拽` 框选）、四轨快速静音胶囊、常驻展开的 **0–15 品交互式电吉他指板**（支持把位区间与 **CAGED 五指型锁定**），以及内置 **`tone-3000/nam-wasm`** 声卡直连效果链与同步干声 DI 跟录 Re-amp 台。
+3. **弹速训练 (`Speed Drill`)**：独立大号 BPM 仪表盘，支持起始 / 目标 BPM、每循环 `1/2/4` 遍平滑递增 `+1~+10` BPM、进度可视化、暂停递增 / 一键重置、A–B 局部循环与 4 档节拍细分引导音（4 分 / 8 分 / 三连音 / 16 分）。
+4. **盲听练耳 (`Ear Training`)**：按调性与难度（顺阶三和弦 / 顺阶七和弦 / 含副属离调和弦）生成 4 或 8 小节盲听题（隐藏为 `?`），提供顺阶候选答题区、主和弦基准试听、单小节循环重听、即时判题与无错连胜统计，揭晓答案后展示完整罗马数字级数解析。
 
-2. **和弦进行转译系统（DSL）**
-   - **小节线顺序写法**：`| Am | F | C G | Dm7:3 G7:1 |`、重复块 `[Am | F] x2`、重复上一小节 `| % |`、延音 `.`、休止 `NC`。
-   - **小节 / 节拍精准坐标写法**：`1: Am7`、`1-4: Am`、`2.3: G7`（第 2 小节第 3 拍）、`4.3-4.4: E7`。
-   - **调性级数自动转译**：支持 `| i | VI | III | V7 |` 或 `| ii7 | V7 | Imaj7 |`，按当前曲目调性自动转为实际和弦。
-   - **一键变调（按级数转换）**：切换上方调性根音或大小调时，可勾选「跟随转调」直接按级数转换全部和弦，或在弹出的确认条中选择是否同步转调（并附和弦变更预览）。
-   - **丰富和弦库支持**：三和弦、七和弦（`7` / `m7` / `maj7` / `mMaj7`）、增减半减（`aug` / `aug7` / `dim` / `dim7` / `m7b5`）、挂留（`sus2` / `sus4` / `7sus4`）、延伸及变化音（`6` / `6/9` / `add9` / `9` / `maj9` / `m9` / `7b9` / `7#9` / `11` / `13`）与转位斜杠和弦（`D/F#`）。
+## 核心功能详解
 
-3. **预设和弦库拖拽与试听**
-   - 支持 **按根音构建**（含 `C, Cm, C7, Cm7, Cmaj7, Caug7, Csus2, Csus4` 等 21 种常用性质 + `N.C.` / `%`）与 **调性顺阶和弦** 切换。
-   - 单击试听、拖拽到任意节拍或小节标尺、双击快速填入当前选中节拍，也可直接在时间轴节拍上双击输入。
+1. **GarageBand 风格多轨时间轴与 `6/8` 慢速布鲁斯**
+   - 包含 **和弦轨（Chords）** 与 **四轨乐器配器**：钢琴（Piano）、民谣吉他（Acoustic Guitar）、贝斯（Bass）、架子鼓（Drums），支持独立静音（M）、独奏（S）、音量推子与实时触发信号灯。
+   - 支持 **`4/4`、`3/4` 与 `6/8`（Slow Blues）** 三种拍号，内置卡农（Canon in D）与 **6/8 慢速布鲁斯（`slow-blues-68`）** 等 8 首精选预设。
+   - 5 种弹奏风格（`Pop / Rock`、`Blues Shuffle`、`Funk Groove`、`Jazz Swing`、`Bossa / Ballad`）× 5 档复杂度（Lv.1 极简 → Lv.5 复杂）。
 
-4. **5 种弹奏风格 × 5 档复杂度（Lv.1 极简 → Lv.5 复杂）**
-   - 风格：`Pop / Rock`、`Blues Shuffle`、`Funk Groove`、`Jazz Swing`、`Bossa / Ballad`。
-   - 复杂度从 Lv.1 极简长音铺底逐步升级到 Lv.5 切分闷音扫弦、行走贝斯与动态鼓组加花。
+2. **和弦进行转译系统（DSL）与一键变调**
+   - 小节线顺序写法（`| Am | F | C G | Dm7:3 G7:1 |`、重复块 `[Am | F] x2`、同前 `| % |`、延音 `.`、休止 `NC`）、坐标写法（`1: Am7`、`2.3: G7`）、`intro:` / `outro:` 与罗马数字级数写法（`| i | VI | III | V7 |`）。
+   - `6/8` 拍号支持 `3+3`（`| Am7 Dm7 |`）与 `2+2+2`（`| Am7 Dm7 E7 |`）快捷分配。
+   - 切换调性时可勾选「跟随转调」或通过确认条按级数同步转换全部和弦（附变更预览）。
 
-5. **可选 Intro / Outro（默认仅架子鼓）**
-   - 开启 Intro 或 Outro 后，若未放入和弦，则 **仅架子鼓演奏**（前奏律动导入 / 尾奏过门收尾）；也可通过拖拽或 `intro:` / `outro:` 语法为其定义和弦。
-   - 在 Solo 循环模式下，可点击 **「进入 Outro 结束」** 在当前主段落结束时无缝过渡到尾奏并停止。
+3. **TONE3000 `nam-wasm` 声卡直连箱头模拟与跟录 Re-amp（`Solo 即兴`）**
+   - 内置开源 **`tone-3000/nam-wasm`** WebAssembly `AudioWorkletNode`（无需 `SharedArrayBuffer` 或 `COOP/COEP` 响应头），完整效果链：`Input Gain -> Noise Gate -> NAM Amp (.nam) -> ConvolverNode Cab IR (.wav) -> 3-Band EQ -> Delay / Reverb`。
+   - 内置 4 款真实 TONE3000 NAM A2 模型（Fender Deluxe Reverb / Dumble ODS / Marshall JCM800 / EVH 5153）与 3 款 48kHz 箱体 IR（Celestion / Eminence / Mesa 4x12），支持拖拽加载任意自定义 `.nam` 与 `.wav` IR 文件；无硬件环境可一键试听/注入内置示例 DI。
+   - 声卡输入强制关闭浏览器 `echoCancellation` / `noiseSuppression` / `autoGainControl`，支持通道选择、输入防削波表、**「软件实时监听 / 硬件直通监听（仅录干声）」** 切换，以及同步「跟录 Take」→ 随时切换箱头实时 Re-amp 对比并导出混音 `.wav`。
 
-6. **双音色引擎（开源 FluidR3_GM 真实采样 + 轻量合成器自动回退）**
-   - 仓库内 `samples/` 已内置压缩好的 **FluidR3_GM（MIT 协议）** 四件套真实采样（共 48 个 MP3 文件，总计约 0.9 MB）：原声大钢琴、钢弦民谣吉他、指弹电贝斯、12 件原声架子鼓套件，支持 GitHub Pages 直接托管、不依赖第三方 CDN。
-   - 顶部可随时在 **「真实采样 (FluidR3)」** 与 **「轻量合成 (Synth)」** 之间切换；离线或通过 `file://` 直接打开时自动无缝回退到纯 Web Audio 合成引擎，并同样支持 16-bit PCM Stereo `.wav` 导出。
-
-7. **保存自定义和弦进行与 JSON 备份**
-   - 点击顶部 **「保存 / 我的库」** 可将当前完整的和弦进行（含 BPM、拍号、风格、复杂度、调性、Intro/Outro 与四轨混音器状态）持久化保存在浏览器 `localStorage` 中，并置顶显示在预设下拉列表的 **「我的保存」** 分组中。
-   - 支持一键新建保存、覆盖更新、删除，以及导出/导入 `.json` 备份文件以便跨设备迁移。
-
-8. **专为电吉他 Solo 打造的实时提示 & WAV 导出**
-   - 实时显示当前和弦、节拍指示点、下一和弦预告、推荐 Solo 音阶、目标和弦内音（R / 3 / 5 / 7），并可展开 **0–15 品交互式电吉他指板视图**。
-   - 支持一键离线渲染并导出 16-bit PCM Stereo `.wav` 音频文件。
+4. **双音色引擎、本地持久化、多轨 MIDI 导出与 URL 分享**
+   - `samples/` 内置开源 **FluidR3_GM（MIT 协议）** 48 个真实乐器 MP3 采样（约 0.9 MB），支持与轻量 Web Audio 合成器无缝切换 / 回退。
+   - 顶部 **「保存 / 我的库」** 基于 `localStorage` 提供增删改查及 `.json` 备份导入 / 导出。
+   - `创作编曲` 支持一键导出 16-bit PCM Stereo **`.wav`**、标准多轨 **`.mid`（SMF Type 1，含钢琴 Ch1 / 吉他 Ch2 / 贝斯 Ch3 / GM 鼓轨 Ch10 / 和弦标记与速度拍号）**，以及免后端 **URL `#share=` 链接一键分享**（打开链接即可还原完整和弦与风格配置）。
 
 ## 演进路线图 (Roadmap)
 
-本项目采用**减法 UI 四模式隔离架构**（`创作编曲` / `Solo 即兴` / `弹速训练` / `盲听练耳`），分 4 个阶段演进（含 A–B 循环、指板把位 / CAGED 锁定、自动递增变速器、基于 `tone-3000/nam-wasm` 的声卡直连箱头模拟与 DI Re-amp 跟录、盲听练耳及 MIDI 导出）。完整架构规范与阶段进度清单详见 [`ROADMAP.md`](ROADMAP.md)。
+Phase 1 – Phase 4 已全部完成并验收推送，完整架构规范与阶段勾选记录详见 [`ROADMAP.md`](ROADMAP.md)。
 
 ## 本地运行与测试
 
 ```bash
-# 运行自动化单元测试（和弦解析、DSL 转译、风格/复杂度、采样清单与 Intro/Outro 仅鼓规则）
+# 运行全部 21 项自动化单元测试（和弦转译、6/8 律动、采样、存储/URL分享、四模式、A-B 循环、CAGED、变速器、NAM Rig/录音、MIDI 导出、盲听练耳）
 node --test tests/run-tests.mjs
 
-# 本地启动静态服务预览（推荐使用 HTTP 服务以加载 samples/ 真实采样音色）
+# 本地启动静态服务预览（推荐通过 HTTP 服务加载 samples/、vendor/nam-wasm/ 与 models/）
 python3 -m http.server 8765
 ```
 
-## 音色许可说明
+## 开源许可说明
 
-`samples/` 目录内的采样音频由开源 **FluidR3_GM SoundFont**（Frank Wen，MIT License）渲染压缩生成，详见 [`samples/LICENSE.txt`](samples/LICENSE.txt)。
-
+- `samples/` 目录内的乐器采样由开源 **FluidR3_GM SoundFont**（Frank Wen，MIT License）渲染压缩生成，详见 [`samples/LICENSE.txt`](samples/LICENSE.txt)。
+- `vendor/nam-wasm/` 为 TONE3000 开源 **`neural-amp-modeler-wasm`**（MIT License）运行时，详见 [`vendor/nam-wasm/LICENSE.txt`](vendor/nam-wasm/LICENSE.txt)。
+- `models/` 内置轻量 NAM 箱头模型与箱体 IR 许可说明详见 [`models/LICENSE.txt`](models/LICENSE.txt)。

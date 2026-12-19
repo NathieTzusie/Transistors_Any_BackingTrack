@@ -823,6 +823,261 @@ test('Recorder chunk concatenation, stereo backing+guitar mixing, and 16-bit WAV
   }
 });
 
+test('6/8 Slow Blues meter supports 3+3 and 2+2+2 DSL splits, curated preset, patterns Lv.1-5, and Storage persistence', () => {
+  const Storage = require('../js/storage.js');
+
+  const dslRes = Chords.transpileProgression('| Am7 Dm7 | Am7 Dm7 E7 | Fmaj7 |', {
+    beatsPerBar: 6,
+    maxMainBars: 16,
+    songKey: { root: 'A', mode: 'minor' }
+  });
+  assert.equal(dslRes.ok, true);
+  assert.deepEqual(dslRes.sections.main[0].beats, ['Am7', 'hold', 'hold', 'Dm7', 'hold', 'hold']);
+  assert.deepEqual(dslRes.sections.main[1].beats, ['Am7', 'hold', 'Dm7', 'hold', 'E7', 'hold']);
+  assert.deepEqual(dslRes.sections.main[2].beats, ['Fmaj7', 'hold', 'hold', 'hold', 'hold', 'hold']);
+
+  // Serialization uses 3+3 shorthand for 6/8
+  const serialized = Chords.serializeTrackToDSL({
+    beatsPerBar: 6,
+    introEnabled: false,
+    outroEnabled: false,
+    sections: { intro: [], main: [dslRes.sections.main[0], dslRes.sections.main[2]], outro: [] }
+  });
+  assert.equal(serialized, '| Am7 Dm7 | Fmaj7 |');
+
+  // Curated 6/8 Slow Blues preset transpiles cleanly and generates authentic Lv.1-5 events
+  const slowBlues = Chords.PRESETS.find((p) => p.id === 'slow-blues-68');
+  assert.ok(slowBlues, 'Expected slow-blues-68 preset');
+  assert.equal(slowBlues.beatsPerBar, 6);
+  const presetTr = Chords.transpileProgression(slowBlues.dsl, {
+    beatsPerBar: 6,
+    maxMainBars: 16,
+    songKey: slowBlues.songKey
+  });
+  assert.equal(presetTr.ok, true);
+  assert.equal(presetTr.mainBars, 12);
+
+  for (let lv = 1; lv <= 5; lv++) {
+    const timeline = Patterns.generateTimelineEvents({
+      bpm: slowBlues.bpm,
+      beatsPerBar: 6,
+      genre: 'blues',
+      complexity: lv,
+      songKey: slowBlues.songKey,
+      introEnabled: true,
+      outroEnabled: true,
+      sections: {
+        intro: [Chords.createEmptyBar(6, 'nc'), Chords.createEmptyBar(6, 'nc')],
+        main: presetTr.sections.main,
+        outro: [Chords.createEmptyBar(6, 'nc'), Chords.createEmptyBar(6, 'nc')]
+      }
+    });
+    assert.equal(timeline.beatsPerBar, 6);
+    for (const bar of timeline.sections.main) {
+      for (const inst of ['piano', 'guitar', 'bass', 'drums']) {
+        for (const ev of bar[inst]) {
+          assert.ok(ev.timeBeats >= 0 && ev.timeBeats < 6, `Invalid 6/8 timeBeats ${ev.timeBeats} for ${inst} Lv.${lv}`);
+        }
+      }
+    }
+    // Bar 1 Lv.3+ has fat Slow Blues backbeat snare on beat 4 (timeBeats === 3)
+    if (lv >= 2) {
+      const hasBackbeat = timeline.sections.main[0].drums.some((d) => d.drumType === 'snare' && d.timeBeats === 3);
+      assert.equal(hasBackbeat, true, `Expected 6/8 backbeat snare at beat 3 for Lv.${lv}`);
+    }
+    // Drums-only intro stays strictly silent on pitched instruments
+    assert.equal(timeline.sections.intro[0].piano.length, 0);
+    assert.equal(timeline.sections.intro[0].guitar.length, 0);
+    assert.equal(timeline.sections.intro[0].bass.length, 0);
+    assert.ok(timeline.sections.intro[0].drums.length > 0);
+  }
+
+  // Storage preserves beatsPerBar: 6
+  const norm = Storage.normalizeEntry({
+    name: 'Slow Blues Test',
+    bpm: 112,
+    beatsPerBar: 6,
+    genre: 'blues',
+    complexity: 3,
+    songKey: { root: 'A', mode: 'minor' },
+    sections: { intro: [], main: presetTr.sections.main, outro: [] }
+  });
+  assert.equal(norm.beatsPerBar, 6);
+  assert.equal(norm.sections.main[0].beats.length, 6);
+});
+
+test('MidiExport generates valid multi-track SMF Type 1 .mid files for 4/4 and 6/8 with GM Channel 10 drums', () => {
+  const MidiExport = require('../js/midi-export.js');
+
+  const tr44 = Chords.transpileProgression('| Am | F | C | E7 |', {
+    beatsPerBar: 4,
+    maxMainBars: 16,
+    songKey: { root: 'A', mode: 'minor' }
+  });
+  const state44 = {
+    bpm: 120,
+    beatsPerBar: 4,
+    genre: 'rock',
+    complexity: 3,
+    songKey: { root: 'A', mode: 'minor' },
+    introEnabled: false,
+    outroEnabled: false,
+    sections: { intro: [], main: tr44.sections.main, outro: [] }
+  };
+  const tl44 = Patterns.generateTimelineEvents(state44);
+  const bytes44 = MidiExport.exportTimelineToMidiBytes(state44, tl44);
+  const sum44 = MidiExport.parseMidiSummary(bytes44);
+
+  assert.equal(sum44.format, 1);
+  assert.equal(sum44.numTracks, 5);
+  assert.equal(sum44.ppq, 480);
+  assert.equal(sum44.timeSignature, '4/4');
+  assert.equal(sum44.usPerQuarter, 500000);
+  assert.deepEqual(sum44.trackNames, ['Transistor Backing Studio', 'Piano', 'Acoustic Guitar', 'Electric Bass', 'Drums']);
+  assert.ok(sum44.noteOnCount > 20);
+  assert.equal(sum44.noteOnCount, sum44.noteOffCount);
+  assert.ok(sum44.drumNoteCount > 10);
+  assert.deepEqual(sum44.chordMarkers, ['Am', 'F', 'C', 'E7']);
+  assert.equal(MidiExport.buildMidiFilename(state44), 'transistor-backing-Am-rock-120bpm-4-4.mid');
+
+  // Verify 6/8 time signature and double-speed quarter-note tempo scaling
+  const tr68 = Chords.transpileProgression('| Am7 | Dm7 |', {
+    beatsPerBar: 6,
+    maxMainBars: 16,
+    songKey: { root: 'A', mode: 'minor' }
+  });
+  const state68 = {
+    bpm: 120,
+    beatsPerBar: 6,
+    genre: 'blues',
+    complexity: 3,
+    songKey: { root: 'A', mode: 'minor' },
+    introEnabled: false,
+    outroEnabled: false,
+    sections: { intro: [], main: tr68.sections.main, outro: [] }
+  };
+  const tl68 = Patterns.generateTimelineEvents(state68);
+  const bytes68 = MidiExport.exportTimelineToMidiBytes(state68, tl68);
+  const sum68 = MidiExport.parseMidiSummary(bytes68);
+
+  assert.equal(sum68.timeSignature, '6/8');
+  assert.equal(sum68.usPerQuarter, 1000000);
+  assert.equal(sum68.noteOnCount, sum68.noteOffCount);
+  assert.ok(sum68.drumNoteCount > 6);
+  assert.equal(MidiExport.buildMidiFilename(state68), 'transistor-backing-Am-blues-120bpm-6-8.mid');
+});
+
+test('Storage URL #share= hash codec round-trips progressions across 6/8, sharp/flat keys, and rejects corrupt hashes', () => {
+  const Storage = require('../js/storage.js');
+
+  const tr = Chords.transpileProgression('| Bbm7 Eb7 | Abmaj7 |\nintro: | Eb7 |\noutro: | Abmaj7 |', {
+    beatsPerBar: 6,
+    maxMainBars: 16,
+    songKey: { root: 'Bb', mode: 'minor' }
+  });
+  assert.equal(tr.ok, true);
+
+  const original = {
+    customTitle: '深夜慢布鲁斯测试',
+    bpm: 96,
+    beatsPerBar: 6,
+    genre: 'blues',
+    complexity: 4,
+    songKey: { root: 'F#', mode: 'minor' },
+    introEnabled: true,
+    introBars: 1,
+    outroEnabled: true,
+    outroBars: 1,
+    sections: {
+      intro: [{ beats: ['C#7', 'hold', 'hold', 'hold', 'hold', 'hold'] }],
+      main: tr.sections.main,
+      outro: [{ beats: ['F#m7', 'hold', 'hold', 'hold', 'hold', 'hold'] }]
+    }
+  };
+
+  const hash = Storage.encodeShareHash(original, Chords);
+  assert.ok(hash.startsWith('#share='));
+  assert.ok(/^[A-Za-z0-9_-]+$/.test(hash.slice('#share='.length)));
+
+  const decoded = Storage.decodeShareHash(`https://example.com/${hash}`, Chords);
+  assert.equal(decoded.ok, true);
+  assert.equal(decoded.data.name, '深夜慢布鲁斯测试');
+  assert.equal(decoded.data.bpm, 96);
+  assert.equal(decoded.data.beatsPerBar, 6);
+  assert.equal(decoded.data.genre, 'blues');
+  assert.equal(decoded.data.complexity, 4);
+  assert.deepEqual(decoded.data.songKey, { root: 'F#', mode: 'minor' });
+  assert.equal(decoded.data.introEnabled, true);
+  assert.equal(decoded.data.outroEnabled, true);
+  assert.equal(decoded.data.transpiled.sections.main.length, 2);
+
+  // Unrelated hash returns null
+  assert.equal(Storage.decodeShareHash('#mode=solo', Chords), null);
+  assert.equal(Storage.decodeShareHash('', Chords), null);
+
+  // Corrupted payload returns ok: false
+  const bad = Storage.decodeShareHash('#share=!!!invalid_not_json!!!', Chords);
+  assert.equal(bad.ok, false);
+  assert.ok(bad.error);
+});
+
+test('EarTrainer generates functional quizzes, recognizes secondary dominants, tracks streaks, and analyzes Roman numerals', () => {
+  const EarTrainer = require('../js/ear-trainer.js');
+
+  assert.equal(EarTrainer.DIFFICULTIES.length, 3);
+
+  // Secondary dominant recognition in Major and Minor keys
+  assert.equal(EarTrainer.analyzeChordInKey('D7', { root: 'C', mode: 'major' }).roman, 'V7/V');
+  assert.equal(EarTrainer.analyzeChordInKey('E7', { root: 'C', mode: 'major' }).roman, 'V7/vi');
+  assert.equal(EarTrainer.analyzeChordInKey('A7', { root: 'C', mode: 'major' }).roman, 'V7/ii');
+  assert.equal(EarTrainer.analyzeChordInKey('A7', { root: 'A', mode: 'minor' }).roman, 'V7/iv');
+
+  const majorSec = EarTrainer.buildCandidatePool({ root: 'C', mode: 'major' }, 'secondary');
+  assert.ok(majorSec.some((c) => c.roman === 'V7/V' && c.symbol === 'D7'));
+  assert.ok(majorSec.some((c) => c.roman === 'V7/vi' && c.symbol === 'E7'));
+
+  // Deterministic quiz workflow: clean solve increments streak, mistake resets streak
+  let calls = 0;
+  const session = EarTrainer.createSession({ rng: () => (calls++ % 5) * 0.19 });
+
+  const q4 = session.generateQuestion({ root: 'A', mode: 'minor' }, { difficulty: 'sevenths', barCount: 4 });
+  assert.equal(q4.question.bars.length, 4);
+  assert.equal(q4.revealed, false);
+
+  for (let i = 0; i < 4; i++) {
+    const target = q4.question.bars[i].symbol;
+    const res = session.submitGuess(i, target);
+    assert.equal(res.correct, true);
+  }
+  const afterClean = session.getState();
+  assert.equal(afterClean.completed, true);
+  assert.equal(afterClean.revealed, true);
+  assert.equal(afterClean.stats.streak, 1);
+  assert.equal(afterClean.stats.solvedCount, 1);
+  assert.ok(afterClean.romanFormula.includes('→'));
+
+  // 8-bar secondary dominant quiz with intentional wrong guess then completion
+  const q8 = session.generateQuestion({ root: 'C', mode: 'major' }, { difficulty: 'secondary', barCount: 8 });
+  assert.equal(q8.question.bars.length, 8);
+  const wrongTarget = q8.question.candidates.find((c) => c.symbol !== q8.question.bars[0].symbol).symbol;
+  const wrongRes = session.submitGuess(0, wrongTarget);
+  assert.equal(wrongRes.correct, false);
+  assert.equal(wrongRes.state.barResults[0], 'wrong');
+  assert.equal(wrongRes.state.stats.streak, 0);
+
+  // Single-bar loop toggle
+  assert.equal(session.toggleSingleBarLoop(2), 2);
+  assert.equal(session.getState().loopBarIndex, 2);
+  assert.equal(session.toggleSingleBarLoop(2), null);
+
+  for (let i = 0; i < 8; i++) {
+    session.submitGuess(i, q8.question.bars[i].symbol);
+  }
+  assert.equal(session.getState().completed, true);
+  assert.equal(session.getState().stats.solvedCount, 2);
+  assert.equal(session.getState().stats.streak, 0); // hadMistake prevented clean streak bump
+});
+
 
 
 

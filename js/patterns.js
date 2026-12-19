@@ -49,9 +49,10 @@
     { level: 5, name: 'Lv.5 复杂', desc: '专业录音室级演奏：半音行走贝斯、抢拍预置与动态加花' }
   ];
 
-  // Calculate swing offset in beats for a 16th-note step (0..15)
-  function stepToTimeBeats(stepIdx, genre) {
+  // Calculate swing offset in beats for a 16th-note step (0..15 or 0..23 in 6/8)
+  function stepToTimeBeats(stepIdx, genre, beatsPerBar) {
     const base = stepIdx * 0.25;
+    if (beatsPerBar === 6) return base;
     const swing = (GENRES[genre] && GENRES[genre].swing) || 0;
     if (!swing) return base;
     const mod4 = stepIdx % 4;
@@ -146,7 +147,7 @@
       if (!notes || !notes.length) return;
       events.push({
         instrument: 'piano',
-        timeBeats: stepToTimeBeats(stepIdx, genre),
+        timeBeats: stepToTimeBeats(stepIdx, genre, beatsPerBar),
         durationBeats: durBeats,
         notes,
         velocity: vel,
@@ -177,6 +178,36 @@
       if (complexity === 1) {
         if (isBarStart || isForcedAttack) {
           addPiano(step, Math.max(0.9, beatsUntilNextChange - 0.08), voicing.all, 0.56, 'pad');
+        }
+        continue;
+      }
+
+      if (beatsPerBar === 6) {
+        const rh = voicing.rightHand;
+        if (complexity === 2) {
+          if (isBarStart || isForcedAttack || (isBeatStart && beatIdx === 3)) {
+            addPiano(step, Math.min(2.6, Math.max(0.9, beatsUntilNextChange - 0.12)), voicing.all, beatIdx === 0 || isForcedAttack ? 0.62 : 0.54, 'comp');
+          }
+        } else {
+          // Lv.3-5 rolling 6/8 Slow Blues / Gospel piano arpeggio
+          if (isBeatStart) {
+            if (beatIdx === 0 || isForcedAttack) {
+              addPiano(step, Math.min(2.7, Math.max(1.2, beatsUntilNextChange - 0.1)), voicing.leftHand, 0.6, 'pad');
+              addPiano(step, 0.9, [rh[0]], 0.58, 'arp');
+            } else if (beatIdx === 1) {
+              addPiano(step, 0.78, [rh[Math.min(1, rh.length - 1)]], 0.48, 'arp');
+            } else if (beatIdx === 2) {
+              addPiano(step, 0.78, [rh[Math.min(2, rh.length - 1)]], 0.52, 'arp');
+            } else if (beatIdx === 3) {
+              addPiano(step, 1.35, rh, 0.6, 'comp');
+            } else if (beatIdx === 4) {
+              addPiano(step, 0.78, [rh[Math.min(1, rh.length - 1)]], 0.47, 'arp');
+            } else if (beatIdx === 5) {
+              addPiano(step, 0.78, [rh[rh.length - 1]], 0.5, 'arp');
+            }
+          } else if (complexity === 5 && sub === 2 && (beatIdx === 2 || beatIdx === 5)) {
+            addPiano(step, 0.35, [rh[rh.length - 1]], 0.4, 'arp');
+          }
         }
         continue;
       }
@@ -319,7 +350,7 @@
       if (dir !== 'mute' && (!notes || !notes.length)) return;
       events.push({
         instrument: 'guitar',
-        timeBeats: stepToTimeBeats(stepIdx, genre),
+        timeBeats: stepToTimeBeats(stepIdx, genre, beatsPerBar),
         durationBeats: durBeats,
         notes: dir === 'mute' ? [] : (dir === 'up' ? notes.slice().reverse() : notes),
         velocity: vel,
@@ -341,7 +372,31 @@
 
       if (complexity === 1) {
         if (isBarStart || isForcedAttack) {
-          addStrum(step, 1.8, notes, 0.65, 'down');
+          addStrum(step, beatsPerBar === 6 ? 2.6 : 1.8, notes, 0.65, 'down');
+        }
+        continue;
+      }
+
+      if (beatsPerBar === 6) {
+        if (complexity === 2) {
+          if (isBarStart || isForcedAttack) {
+            addStrum(step, 2.6, notes, 0.64, 'down');
+          } else if (sub === 0 && beatIdx === 3) {
+            addStrum(step, 2.4, notes.slice(1), 0.54, 'down');
+          }
+        } else {
+          // Lv.3-5 sweeping 6/8 slow-blues acoustic arpeggio
+          const arpIdx = [0, 2, 3, 5, 4, 3];
+          if (sub === 0) {
+            const strIdx = Math.min(notes.length - 1, arpIdx[beatIdx % arpIdx.length]);
+            const vel = beatIdx === 0 ? 0.66 : (beatIdx === 3 ? 0.62 : 0.48);
+            addStrum(step, 1.15, [notes[strIdx]], vel, 'arp');
+            if (isForcedAttack && strIdx !== 0) {
+              addStrum(step, 1.6, [notes[0]], 0.64, 'arp');
+            }
+          } else if (complexity === 5 && beatIdx === 5 && sub === 2) {
+            addStrum(step, 0.45, [notes[notes.length - 1]], 0.42, 'arp');
+          }
         }
         continue;
       }
@@ -487,7 +542,7 @@
       if (midi == null) return;
       events.push({
         instrument: 'bass',
-        timeBeats: stepToTimeBeats(stepIdx, genre),
+        timeBeats: stepToTimeBeats(stepIdx, genre, beatsPerBar),
         durationBeats: durBeats,
         notes: [midi],
         velocity: vel,
@@ -523,7 +578,41 @@
 
       if (complexity === 1) {
         if (isBarStart || isForcedAttack) {
-          addBass(step, 1.8, rootMidi, 0.72);
+          addBass(step, beatsPerBar === 6 ? 2.6 : 1.8, rootMidi, 0.72);
+        }
+        continue;
+      }
+
+      if (beatsPerBar === 6) {
+        if (complexity === 2) {
+          if (isBarStart || isForcedAttack) {
+            addBass(step, 2.6, rootMidi, 0.76);
+          } else if (sub === 0 && beatIdx === 3) {
+            addBass(step, 2.6, fifthMidi, 0.7);
+          }
+        } else if (complexity === 3) {
+          if (sub === 0) {
+            if (isBarStart || isForcedAttack) addBass(step, 1.8, rootMidi, 0.78);
+            else if (beatIdx === 2) addBass(step, 0.85, fifthMidi, 0.66);
+            else if (beatIdx === 3) addBass(step, 1.8, octMidi <= 55 ? octMidi : rootMidi, 0.72);
+            else if (beatIdx === 5) addBass(step, 0.85, getApproachBassMidi(rb.chord, nextChord, rootMidi), 0.64);
+          }
+        } else {
+          // Lv.4-5 classic 6/8 walking slow-blues bass line
+          if (sub === 0) {
+            const walkNotes = [
+              rootMidi,
+              thirdMidi,
+              fifthMidi,
+              octMidi <= 55 ? octMidi : fifthMidi,
+              fifthMidi,
+              getApproachBassMidi(rb.chord, nextChord, rootMidi)
+            ];
+            const pitch = isForcedAttack ? rootMidi : walkNotes[beatIdx % 6];
+            addBass(step, 0.86, pitch, beatIdx === 0 || beatIdx === 3 ? 0.8 : 0.64);
+          } else if (complexity === 5 && beatIdx === 5 && sub === 2) {
+            addBass(step, 0.35, getApproachBassMidi(rb.chord, nextChord, rootMidi), 0.56);
+          }
         }
         continue;
       }
@@ -670,7 +759,7 @@
     const addDrum = (stepIdx, drumType, vel) => {
       events.push({
         instrument: 'drums',
-        timeBeats: stepToTimeBeats(stepIdx, genre),
+        timeBeats: stepToTimeBeats(stepIdx, genre, beatsPerBar),
         durationBeats: 0.25,
         drumType,
         velocity: vel,
@@ -685,6 +774,16 @@
         addDrum(0, 'kick', 0.92);
         addDrum(0, 'crash', 0.86);
         addDrum(0, 'snare', 0.72);
+        return events;
+      } else if (beatsPerBar === 6) {
+        // Single-bar 6/8 drums-only outro
+        addDrum(0, 'kick', 0.85);
+        addDrum(0, 'closedHat', 0.65);
+        addDrum(8, 'tomHigh', 0.72);
+        addDrum(12, 'snare', 0.8);
+        addDrum(16, 'tomMid', 0.76);
+        addDrum(20, 'kick', 0.92);
+        addDrum(20, 'crash', 0.86);
         return events;
       } else {
         // Single-bar drums-only outro: groove beat 1-2, quick fill beat 3, crash+kick beat 4
@@ -705,9 +804,9 @@
       if (barIndexInSection === 0 && totalBarsInSection >= 2) {
         // Bar 1 of drums-only intro: crisp hi-hat count + light groove
         for (let b = 0; b < beatsPerBar; b++) {
-          addDrum(b * 4, 'closedHat', b === 0 ? 0.8 : 0.65);
-          if (complexity >= 2 && b === 2) addDrum(b * 4, 'kick', 0.72);
-          if (complexity >= 3 && b === 3) addDrum(b * 4 + 2, 'snare', 0.62);
+          addDrum(b * 4, 'closedHat', b === 0 ? 0.8 : (beatsPerBar === 6 && b === 3 ? 0.74 : 0.62));
+          if (complexity >= 2 && b === (beatsPerBar === 6 ? 3 : 2)) addDrum(b * 4, 'kick', 0.72);
+          if (complexity >= 3 && b === (beatsPerBar === 6 ? 5 : 3)) addDrum(b * 4 + (beatsPerBar === 6 ? 0 : 2), 'snare', 0.62);
         }
         return events;
       }
@@ -718,6 +817,48 @@
       if (complexity >= 2) {
         addDrum(0, 'crash', 0.75);
       }
+    }
+
+    // Dedicated compound 6/8 Slow Blues drum groove
+    if (beatsPerBar === 6) {
+      for (let step = 0; step < stepsPerBar; step++) {
+        const beatIdx = Math.floor(step / 4);
+        const sub = step % 4;
+        const inFillZone = isFillBar && beatIdx >= 4;
+
+        if (inFillZone) {
+          if (beatIdx === 4 && sub === 0) addDrum(step, 'snare', 0.76);
+          if (beatIdx === 4 && sub === 2 && complexity >= 4) addDrum(step, 'tomHigh', 0.72);
+          if (beatIdx === 5 && sub === 0) addDrum(step, 'tomMid', 0.76);
+          if (beatIdx === 5 && sub === 2 && complexity >= 4) addDrum(step, 'tomLow', 0.8);
+          continue;
+        }
+
+        if (sub === 0) {
+          const rideType = complexity >= 4
+            ? (beatIdx === 0 ? 'rideBell' : 'ride')
+            : 'closedHat';
+          const hatVel = (beatIdx === 0 || beatIdx === 3) ? 0.72 : 0.48;
+          addDrum(step, rideType, hatVel);
+        }
+
+        // Kick on beat 1 (step 0), pickup on beat 6 (step 20) at Lv.2+, syncopated step 10 at Lv.4+
+        if (step === 0) {
+          addDrum(step, 'kick', 0.9);
+        } else if (complexity >= 2 && step === 20) {
+          addDrum(step, 'kick', 0.72);
+        } else if (complexity >= 4 && step === 10) {
+          addDrum(step, 'kick', 0.66);
+        }
+
+        // Fat Slow Blues backbeat snare on beat 4 (index 3, step 12)
+        if (step === 12) {
+          addDrum(step, complexity === 1 ? 'rim' : 'snare', complexity === 1 ? 0.68 : 0.88);
+        } else if (complexity >= 4 && step === 22) {
+          addDrum(step, 'ghostSnare', 0.36);
+        }
+      }
+      return events;
     }
 
     for (let step = 0; step < stepsPerBar; step++) {

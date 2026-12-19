@@ -6,7 +6,7 @@
   <title>Transistor Backing Studio · 电吉他 Solo 伴奏工作站</title>
   <meta name="description" content="网页版电吉他 Solo 伴奏生成工作站：支持自定义和弦进行转译、拖拽编曲、16小节多轨时间轴、钢琴/民谣吉他/贝斯/架子鼓伴奏与动态指板音阶提示。" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231C1E22'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23E59A3B' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23E05246'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css?v=4" />
+  <link rel="stylesheet" href="css/style.css?v=5" />
 </head>
 <body>
   <div class="studio-shell">
@@ -116,6 +116,7 @@
           <select id="time-sig" class="select-ctrl" aria-label="拍号">
             <option value="4">4/4</option>
             <option value="3">3/4</option>
+            <option value="6">6/8 (Slow Blues)</option>
           </select>
         </div>
 
@@ -173,8 +174,10 @@
             <span>多轨时间轴 · GarageBand 视图</span>
             <span id="timeline-summary-badge" class="daw-hint">Intro 2 · Main 8 · Outro 2</span>
           </div>
-          <div class="daw-hint">
-            拖拽下方和弦到任意小节/节拍 · 双击节拍直接输入和弦 · Intro/Outro 默认仅鼓演奏
+          <div class="daw-header-actions">
+            <span class="daw-hint">拖拽和弦到小节/节拍 · 双击直接输入</span>
+            <button id="btn-export-midi" class="btn btn-sm" type="button" title="导出标准多轨 MIDI (.mid) 文件（含钢琴/吉他/贝斯/GM 10通道鼓轨与速度拍号）">导出 MIDI</button>
+            <button id="btn-share-url" class="btn btn-sm" type="button" title="将当前和弦进行与风格配置编码为免后端分享链接并复制">分享链接</button>
           </div>
         </div>
 
@@ -561,35 +564,53 @@
       <div class="ear-stage-card">
         <div class="panel-header">
           <div class="daw-title">
-            <h2 class="panel-title">和弦进行盲听训练</h2>
+            <h2 class="panel-title">和弦进行盲听闯关</h2>
             <span id="ear-key-badge" class="sample-badge is-ready">调性参考：A 小调</span>
+            <span id="ear-streak-badge" class="sample-badge">连胜 0 · 已解 0 题</span>
           </div>
-          <div class="dsl-btn-row">
-            <button id="btn-ear-play" class="btn btn-primary btn-sm" type="button">▶ 播放盲听</button>
-            <button id="btn-ear-toggle-reveal" class="btn btn-sm" type="button">揭晓和弦答案</button>
+          <div class="ear-controls-toolbar">
+            <select id="ear-difficulty" class="select-ctrl select-xs" aria-label="盲听难度">
+              <option value="triads">顺阶三和弦</option>
+              <option value="sevenths">顺阶七和弦</option>
+              <option value="secondary">含副属离调和弦</option>
+            </select>
+            <select id="ear-bar-count" class="select-ctrl select-xs" aria-label="盲听小节数">
+              <option value="4" selected>4 小节</option>
+              <option value="8">8 小节</option>
+            </select>
+            <button id="btn-ear-new" class="btn btn-primary btn-sm" type="button">出新题</button>
+            <button id="btn-ear-play" class="btn btn-sm" type="button">▶ 播放盲听</button>
+            <button id="btn-ear-tonic" class="btn btn-sm" type="button" title="试听当前调性主和弦作为听觉基准">♪ 听主和弦</button>
+            <button id="btn-ear-loop-bar" class="btn btn-toggle btn-sm" type="button" title="仅循环当前选中的单个小节反复听辨">单小节循环</button>
+            <button id="btn-ear-toggle-reveal" class="btn btn-sm" type="button">揭晓答案</button>
           </div>
         </div>
 
         <div id="ear-chord-strip" class="chord-stream-grid ear-masked"></div>
 
-        <p class="palette-tip">
-          听辨每小节根音运动与色彩变化，点击「揭晓和弦答案」核对当前进行（随机出题与罗马数字级数闯关将在 Phase 4 扩展）。
-        </p>
+        <div class="ear-answer-section">
+          <div id="ear-prompt-label" class="palette-tip">单击上方小节卡片切换作答目标，点击下方候选和弦作答：</div>
+          <div id="ear-candidates" class="ear-candidates-grid" role="group" aria-label="顺阶候选和弦答题区"></div>
+        </div>
+
+        <div id="ear-analysis-box" class="ear-analysis-box hidden" aria-live="polite"></div>
       </div>
     </section>
   </div>
 
   <div id="studio-toast" class="studio-toast" role="status" aria-live="polite"></div>
 
-  <script src="js/chords.js?v=4"></script>
-  <script src="js/patterns.js?v=4"></script>
-  <script src="js/audio-engine.js?v=4"></script>
-  <script src="js/fretboard.js?v=4"></script>
-  <script src="js/storage.js?v=4"></script>
-  <script src="js/speed-trainer.js?v=4"></script>
-  <script src="js/guitar-rig.js?v=4"></script>
-  <script src="js/recorder.js?v=4"></script>
-  <script src="js/workspace-modes.js?v=4"></script>
-  <script src="js/app.js?v=4"></script>
+  <script src="js/chords.js?v=5"></script>
+  <script src="js/patterns.js?v=5"></script>
+  <script src="js/audio-engine.js?v=5"></script>
+  <script src="js/fretboard.js?v=5"></script>
+  <script src="js/storage.js?v=5"></script>
+  <script src="js/speed-trainer.js?v=5"></script>
+  <script src="js/guitar-rig.js?v=5"></script>
+  <script src="js/recorder.js?v=5"></script>
+  <script src="js/midi-export.js?v=5"></script>
+  <script src="js/ear-trainer.js?v=5"></script>
+  <script src="js/workspace-modes.js?v=5"></script>
+  <script src="js/app.js?v=5"></script>
 </body>
 </html>

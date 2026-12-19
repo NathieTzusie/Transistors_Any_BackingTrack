@@ -91,12 +91,12 @@
 
 ---
 
-### [ ] Phase 4：`盲听练耳` 闯关模式与 `创作编曲` 进阶能力（MIDI 导出 / URL 分享 / 6/8 慢布鲁斯）
-- **涉及文件**：`js/ear-trainer.js`（新增）、`js/midi-export.js`（新增）、`js/patterns.js`、`js/chords.js`、`js/app.js`、`index.html`、`css/style.css`、`tests/run-tests.mjs`
+### [x] Phase 4：`盲听练耳` 闯关模式与 `创作编曲` 进阶能力（MIDI 导出 / URL 分享 / 6/8 慢布鲁斯）
+- **涉及文件**：`js/ear-trainer.js`（新增）、`js/midi-export.js`（新增）、`js/patterns.js`、`js/chords.js`、`js/storage.js`、`js/app.js`、`index.html`、`css/style.css`、`tests/run-tests.mjs`
 - **任务清单**：
-  - [ ] **`盲听练耳` 模式完整实现（`js/ear-trainer.js`）**：按选定调性与难度（顺阶三和弦 / 顺阶七和弦 / 含副属离调和弦）生成 4 或 8 小节盲听题，隐藏和弦名为 `?`；提供顺阶候选答题面板、单小节循环试听、即时判题与连胜统计，揭晓答案后展示完整罗马数字级数解析。
-  - [ ] **多轨标准 `.mid`（MIDI SMF Type 1）导出（`js/midi-export.js`）**：在 `创作编曲` 模式一键导出包含钢琴、木吉他、贝斯、鼓（GM Channel 10）与速度 / 拍号元数据的标准 `.mid` 文件，无缝衔接宿主 DAW。
-  - [ ] **免后端 URL `#hash` 一键分享**：将当前和弦进行与风格配置压缩编码至 URL Hash，复制链接即可分享给他人打开即用。
-  - [ ] **新增 `6/8` 慢速布鲁斯（Slow Blues）节拍与律动支持**。
-  - [ ] 完成全套单元测试与四模式全量浏览器回归验收，更新 `ROADMAP.md` 与 `README.md` 并推送至 `origin/main`。
-- **提交记录**：_待完成_
+  - [x] **`盲听练耳` 模式完整实现（`js/ear-trainer.js`）**：按选定调性与难度（顺阶三和弦 / 顺阶七和弦 / 含副属离调和弦）生成 4 或 8 小节盲听题，隐藏和弦名为 `?`；提供顺阶候选答题面板、单小节循环试听、即时判题与连胜统计，揭晓答案后展示完整罗马数字级数解析。
+  - [x] **多轨标准 `.mid`（MIDI SMF Type 1）导出（`js/midi-export.js`）**：在 `创作编曲` 模式一键导出包含钢琴、木吉他、贝斯、鼓（GM Channel 10）与速度 / 拍号元数据的标准 `.mid` 文件，无缝衔接宿主 DAW。
+  - [x] **免后端 URL `#hash` 一键分享**：将当前和弦进行与风格配置压缩编码至 URL Hash，复制链接即可分享给他人打开即用。
+  - [x] **新增 `6/8` 慢速布鲁斯（Slow Blues）节拍与律动支持**。
+  - [x] 完成全套单元测试与四模式全量浏览器回归验收，更新 `ROADMAP.md` 与 `README.md` 并推送至 `origin/main`。
+- **提交记录**：已完成并推送至 `origin/main`（Phase 4 盲听练耳闯关、多轨 MIDI 导出、免后端 URL 分享与 6/8 慢速布鲁斯）

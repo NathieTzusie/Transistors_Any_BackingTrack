@@ -1,7 +1,7 @@
 (function (root) {
   'use strict';
 
-  const { Chords, Patterns, AudioEngine, Fretboard, Storage, SpeedTrainer, GuitarRig, Recorder, WorkspaceModes } = root.BackingTrack;
+  const { Chords, Patterns, AudioEngine, Fretboard, Storage, SpeedTrainer, GuitarRig, Recorder, MidiExport, EarTrainer, WorkspaceModes } = root.BackingTrack;
 
   const MAX_MAIN_BARS = 16;
 
@@ -33,6 +33,7 @@
     irPreviewOpen: false,
     earRevealed: false,
     activePresetId: 'rock-am',
+    customTitle: '',
     autoTransposeOnKeyChange: false,
     pendingTranspose: null
   };
@@ -51,6 +52,8 @@
     : null;
   const rig = GuitarRig ? GuitarRig.createRig(() => engine.getContext()) : null;
   const recorder = (Recorder && rig) ? Recorder.createRecorder(engine, rig) : null;
+  const earSession = EarTrainer ? EarTrainer.createSession() : null;
+  let earSingleBarLoopOwned = false;
   let rigMeterTimerId = null;
 
   // DOM Cache
@@ -58,6 +61,7 @@
   function cacheElements() {
     const ids = [
       'workspace-mode-tabs', 'mode-panel-create', 'mode-panel-solo', 'mode-panel-speed', 'mode-panel-ear',
+      'btn-export-midi', 'btn-share-url',
       'solo-section-status', 'solo-quick-mixer', 'solo-chord-strip',
       'solo-ab-start', 'solo-ab-end', 'btn-solo-ab-clear',
       'fret-position-select', 'caged-shape-group',
@@ -72,7 +76,9 @@
       'speed-trainer-status-badge', 'speed-next-step-hint', 'speed-progress-fill',
       'speed-start-bpm', 'speed-target-bpm', 'speed-step-bpm', 'speed-loops-group', 'speed-subdivision-group',
       'btn-speed-start', 'btn-speed-pause', 'btn-speed-reset',
-      'ear-key-badge', 'btn-ear-play', 'btn-ear-toggle-reveal', 'ear-chord-strip',
+      'ear-key-badge', 'ear-streak-badge', 'ear-difficulty', 'ear-bar-count',
+      'btn-ear-new', 'btn-ear-play', 'btn-ear-tonic', 'btn-ear-loop-bar', 'btn-ear-toggle-reveal',
+      'ear-chord-strip', 'ear-prompt-label', 'ear-candidates', 'ear-analysis-box',
       'preset-select', 'btn-open-save-bar', 'save-library-panel', 'save-prog-name',
       'btn-save-new', 'btn-save-overwrite', 'btn-export-json', 'btn-import-json',
       'import-json-input', 'btn-close-save-panel', 'saved-prog-list',
@@ -108,13 +114,21 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       el['studio-toast'].classList.remove('show');
-    }, 2200);
+    }, 2400);
+  }
+
+  function formatTimeSig(beatsPerBar) {
+    return Number(beatsPerBar) === 6 ? '6/8' : `${beatsPerBar || 4}/4`;
   }
 
   function resizeBarArray(arr, targetCount, beatsPerBar, fillType) {
     const out = (arr || []).slice(0, targetCount).map((bar) => {
       const b = (bar.beats || []).slice(0, beatsPerBar);
-      while (b.length < beatsPerBar) b.push(fillType === 'nc' ? 'NC' : 'hold');
+      const lastTok = b.length ? b[b.length - 1] : '';
+      const hasTrailingChord = lastTok && lastTok !== 'NC';
+      while (b.length < beatsPerBar) {
+        b.push(hasTrailingChord ? 'hold' : (fillType === 'nc' ? 'NC' : 'hold'));
+      }
       return { beats: b };
     });
     while (out.length < targetCount) {
@@ -136,6 +150,7 @@
   }
 
   function getBarWidthPx() {
+    if (state.beatsPerBar === 6) return 210;
     return state.beatsPerBar === 3 ? 138 : 164;
   }
 
@@ -404,13 +419,13 @@
     if (el['speed-prog-summary']) {
       const genreMeta = Patterns.GENRES[state.genre];
       const genreLabel = genreMeta ? genreMeta.name : state.genre;
-      el['speed-prog-summary'].textContent = `${formatKeyLabel(state.songKey)} · ${genreLabel} · ${state.sections.main.length} 小节 (${state.beatsPerBar}/4)`;
+      el['speed-prog-summary'].textContent = `${formatKeyLabel(state.songKey)} · ${genreLabel} · ${state.sections.main.length} 小节 (${formatTimeSig(state.beatsPerBar)})`;
     }
     if (el['ear-key-badge']) {
       el['ear-key-badge'].textContent = `调性参考：${formatKeyLabel(state.songKey)}`;
     }
     if (el['btn-ear-toggle-reveal']) {
-      el['btn-ear-toggle-reveal'].textContent = state.earRevealed ? '隐藏和弦盲听' : '揭晓和弦答案';
+      el['btn-ear-toggle-reveal'].textContent = state.earRevealed ? '隐藏答案' : '揭晓答案';
       el['btn-ear-toggle-reveal'].classList.toggle('btn-toggle', true);
       el['btn-ear-toggle-reveal'].classList.toggle('active', state.earRevealed);
     }
@@ -433,9 +448,24 @@
     state.workspaceMode = mode;
     if (WorkspaceModes) WorkspaceModes.saveMode(mode);
 
-    // Always mask chords cleanly when switching into Ear Training mode
+    // Clear ear-owned single-bar loop when leaving Ear Training mode
+    if (prevMode === 'ear' && mode !== 'ear' && earSingleBarLoopOwned) {
+      earSingleBarLoopOwned = false;
+      if (earSession) earSession.clearSingleBarLoop();
+      applyLoopRange(null, { silent: true });
+    }
+
+    // Sync active progression into EarTrainer when entering Ear mode
     if (mode === 'ear' && prevMode !== 'ear') {
       state.earRevealed = false;
+      if (earSession) {
+        const es = earSession.getState();
+        if (!es.question) {
+          earSession.syncFromProgression(state);
+        } else {
+          earSession.clearSingleBarLoop();
+        }
+      }
     }
 
     if (el['workspace-mode-tabs']) {
@@ -705,6 +735,146 @@
     });
   }
 
+  function renderEarQuizUI(earStreamModel) {
+    if (!earSession) return;
+    const es = earSession.getState();
+    const q = es.question;
+
+    if (el['ear-streak-badge']) {
+      el['ear-streak-badge'].textContent = `连胜 ${es.stats.streak} · 已解 ${es.stats.solvedCount} 题`;
+      el['ear-streak-badge'].classList.toggle('is-ready', es.stats.streak > 0);
+    }
+    if (el['ear-difficulty'] && el['ear-difficulty'].value !== es.config.difficulty) {
+      el['ear-difficulty'].value = es.config.difficulty;
+    }
+    if (el['ear-bar-count'] && el['ear-bar-count'].value !== String(es.config.barCount)) {
+      el['ear-bar-count'].value = String(es.config.barCount);
+    }
+    if (el['btn-ear-loop-bar']) {
+      const looping = es.loopBarIndex !== null;
+      el['btn-ear-loop-bar'].classList.toggle('active', looping);
+      el['btn-ear-loop-bar'].textContent = looping ? `循环第 ${es.loopBarIndex + 1} 小节` : '单小节循环';
+    }
+    if (el['btn-ear-toggle-reveal']) {
+      el['btn-ear-toggle-reveal'].textContent = es.revealed ? '隐藏答案' : '揭晓答案';
+      el['btn-ear-toggle-reveal'].classList.toggle('active', es.revealed);
+    }
+
+    if (el['ear-chord-strip'] && q) {
+      const beatsPerBar = state.beatsPerBar || 4;
+      el['ear-chord-strip'].innerHTML = earStreamModel.map((bar) => {
+        const idx = bar.barIndex;
+        const result = es.barResults[idx] || 'pending';
+        const guess = es.guesses[idx];
+        const target = q.bars[idx] || { symbol: bar.unmaskedText, roman: '?', role: '' };
+        const isTarget = !es.completed && idx === es.selectedBarIndex;
+        const isLooped = es.loopBarIndex === idx;
+
+        const cls = [
+          'stream-bar-card',
+          bar.isActiveBar ? 'is-active' : '',
+          isTarget ? 'is-ear-target' : '',
+          result === 'correct' ? 'is-ear-correct' : '',
+          result === 'wrong' ? 'is-ear-wrong' : '',
+          isLooped ? 'in-loop-range' : ''
+        ].filter(Boolean).join(' ');
+
+        const pipsHtml = [];
+        for (let b = 0; b < beatsPerBar; b++) {
+          pipsHtml.push(`<span class="stream-beat-pip${bar.isActiveBar && b === bar.activeBeatIndex ? ' active' : ''}" data-pip-beat="${b}"></span>`);
+        }
+
+        const loopTag = isLooped ? '<span class="stream-loop-tag">循环</span>' : '';
+        let bodyHtml;
+        if (result === 'correct' || es.revealed) {
+          bodyHtml =
+            `<div class="stream-bar-chord">${result === 'correct' ? '✓ ' : ''}${escapeHtml(target.symbol)}</div>` +
+            `<div class="stream-ear-roman">${escapeHtml(target.roman)}${target.role ? ' · ' + escapeHtml(target.role) : ''}</div>`;
+        } else if (result === 'wrong') {
+          bodyHtml =
+            `<div class="stream-bar-chord is-masked">?</div>` +
+            `<div class="stream-ear-roman">✗ ${escapeHtml(guess || '')}</div>`;
+        } else {
+          bodyHtml =
+            `<div class="stream-bar-chord is-masked">?</div>` +
+            `<div class="stream-ear-roman">${isTarget ? '当前作答' : '待听辨'}</div>`;
+        }
+
+        return (
+          `<div class="${cls}" data-stream-bar="${idx}" data-ear-bar="${idx}" role="button" tabindex="0" title="单击切换为当前作答小节">` +
+            `<div class="stream-bar-meta"><span class="stream-bar-meta-left"><span>${bar.label}</span>${loopTag}</span><span class="stream-bar-beat-pips">${pipsHtml.join('')}</span></div>` +
+            bodyHtml +
+          `</div>`
+        );
+      }).join('');
+
+      el['ear-chord-strip'].querySelectorAll('[data-ear-bar]').forEach((card) => {
+        card.addEventListener('click', () => {
+          const idx = Number(card.dataset.earBar);
+          earSession.selectBar(idx);
+          if (earSingleBarLoopOwned) {
+            earSession.clearSingleBarLoop();
+            earSession.toggleSingleBarLoop(idx);
+            applyLoopRange({ startBar: idx, endBar: idx }, { silent: true });
+          }
+          renderChordStreams();
+        });
+      });
+    }
+
+    if (el['ear-prompt-label']) {
+      if (es.completed) {
+        el['ear-prompt-label'].textContent = es.hadMistake
+          ? '本题已完成！点击「出新题」挑战无错连胜。'
+          : `完美通关！当前无错连胜 ${es.stats.streak} 题，点击「出新题」继续。`;
+      } else if (q) {
+        el['ear-prompt-label'].textContent = `正在作答第 ${es.selectedBarIndex + 1} / ${q.bars.length} 小节（单击上方卡片可切换小节，点击下方候选和弦作答）：`;
+      }
+    }
+
+    if (el['ear-candidates'] && q) {
+      el['ear-candidates'].innerHTML = q.candidates.map((cand) => (
+        `<button type="button" class="ear-candidate-btn" data-ear-guess="${escapeHtml(cand.symbol)}"${es.completed ? ' disabled' : ''}>` +
+          `<span class="ear-candidate-sym">${escapeHtml(cand.symbol)}</span>` +
+          `<span class="ear-candidate-roman">${escapeHtml(cand.roman)}</span>` +
+          `<span class="ear-candidate-role">${escapeHtml(cand.role || '')}</span>` +
+        `</button>`
+      )).join('');
+
+      el['ear-candidates'].querySelectorAll('[data-ear-guess]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const guessSym = btn.dataset.earGuess;
+          const res = earSession.submitGuess(es.selectedBarIndex, guessSym);
+          state.earRevealed = res.revealed;
+          if (res.completed) {
+            showToast(res.state.hadMistake
+              ? '已完成本题！点击「出新题」继续挑战'
+              : `全部听辨正确！连胜 ${res.state.stats.streak} 题`);
+          } else if (res.correct) {
+            showToast(`第 ${res.barIndex + 1} 小节正确：${res.target.symbol} (${res.target.roman})`);
+          } else {
+            showToast(`再听一次：第 ${res.barIndex + 1} 小节不是 ${guessSym}`);
+          }
+          syncSpeedAndEarPanels();
+          renderChordStreams();
+        });
+      });
+    }
+
+    if (el['ear-analysis-box']) {
+      const shouldShow = Boolean(q && (es.revealed || es.completed));
+      el['ear-analysis-box'].classList.toggle('hidden', !shouldShow);
+      if (shouldShow) {
+        const pills = q.bars.map((b, i) => (
+          `<span class="ear-analysis-pill">M${i + 1}: ${escapeHtml(b.symbol)} · ${escapeHtml(b.roman)}${b.role ? '（' + escapeHtml(b.role) + '）' : ''}</span>`
+        )).join('');
+        el['ear-analysis-box'].innerHTML =
+          `<div class="daw-title"><span class="ctrl-label">罗马数字级数解析</span><span class="ear-analysis-formula">${escapeHtml(es.romanFormula)}</span></div>` +
+          `<div class="ear-analysis-pills">${pills}</div>`;
+      }
+    }
+  }
+
   function renderChordStreams(visualPos) {
     if (!WorkspaceModes || !compiledTimeline) return;
     syncLoopRangeDropdowns();
@@ -739,7 +909,11 @@
         activeBeatIndex: activeOpts.activeBeatIndex,
         masked: !state.earRevealed
       });
-      el['ear-chord-strip'].innerHTML = renderStreamCardsMarkup(earModel, { masked: !state.earRevealed });
+      if (earSession && earSession.getState().question) {
+        renderEarQuizUI(earModel);
+      } else {
+        el['ear-chord-strip'].innerHTML = renderStreamCardsMarkup(earModel, { masked: !state.earRevealed });
+      }
     }
 
     updateStreamPositionBadges(pos, beatInt);
@@ -1090,7 +1264,7 @@
         `<div class="bar-ruler-cell${isSectionEnd ? ' section-end' : ''}" ` +
         `style="width:${barW}px;" data-section="${item.section}" data-bar="${item.barIndex}" title="点击跳转播放 / 拖拽和弦替换整小节">` +
           `<span>${prefix}${item.barIndex + 1}</span>` +
-          `<span style="opacity:0.45;font-size:10px;">${state.beatsPerBar}/4</span>` +
+          `<span style="opacity:0.45;font-size:10px;">${formatTimeSig(state.beatsPerBar)}</span>` +
         `</div>`
       );
     });
@@ -1712,6 +1886,70 @@
       }
     });
 
+    if (el['btn-export-midi'] && MidiExport) {
+      el['btn-export-midi'].addEventListener('click', () => {
+        try {
+          const timeline = compiledTimeline || Patterns.generateTimelineEvents(state);
+          const bytes = MidiExport.exportTimelineToMidiBytes(state, timeline);
+          const filename = MidiExport.buildMidiFilename(state);
+          const blob = new Blob([bytes], { type: 'audio/midi' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 4000);
+          showToast(`已导出多轨 MIDI：${filename}`);
+        } catch (err) {
+          showToast('MIDI 导出失败：' + (err && err.message ? err.message : '未知错误'));
+        }
+      });
+    }
+
+    if (el['btn-share-url'] && Storage && typeof Storage.encodeShareHash === 'function') {
+      el['btn-share-url'].addEventListener('click', async () => {
+        try {
+          const hash = Storage.encodeShareHash(state, Chords);
+          if (globalThis.history && typeof globalThis.history.replaceState === 'function') {
+            globalThis.history.replaceState(null, '', hash);
+          } else {
+            globalThis.location.hash = hash;
+          }
+          const shareUrl = globalThis.location.href;
+          let copied = false;
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            try {
+              await navigator.clipboard.writeText(shareUrl);
+              copied = true;
+            } catch (_) {
+              copied = false;
+            }
+          }
+          if (!copied && typeof document.execCommand === 'function') {
+            const ta = document.createElement('textarea');
+            ta.value = shareUrl;
+            ta.style.position = 'fixed';
+            ta.style.left = '-9999px';
+            document.body.appendChild(ta);
+            ta.select();
+            try {
+              copied = document.execCommand('copy');
+            } catch (_) {
+              copied = false;
+            }
+            ta.remove();
+          }
+          showToast(copied
+            ? '分享链接已复制（打开链接即可还原当前和弦编曲）'
+            : '已生成分享链接并更新地址栏（可手动复制分享）');
+        } catch (err) {
+          showToast('生成分享链接失败：' + (err && err.message ? err.message : '未知错误'));
+        }
+      });
+    }
+
     // BPM Controls + Tap Tempo
     const setBpm = (val, opts) => {
       const clamped = Math.max(40, Math.min(240, Math.round(Number(val) || 100)));
@@ -1764,9 +2002,10 @@
       refreshArrangementAndTimeline();
     });
 
-    // Time signature
+    // Time signature (4/4, 3/4, 6/8 Slow Blues)
     el['time-sig'].addEventListener('change', (e) => {
-      state.beatsPerBar = Number(e.target.value) === 3 ? 3 : 4;
+      const val = Number(e.target.value);
+      state.beatsPerBar = (val === 3 || val === 6) ? val : 4;
       state.sections.intro = resizeBarArray(state.sections.intro, state.introBars, state.beatsPerBar, 'nc');
       state.sections.main = resizeBarArray(state.sections.main, state.sections.main.length, state.beatsPerBar, 'nc');
       state.sections.outro = resizeBarArray(state.sections.outro, state.outroBars, state.beatsPerBar, 'nc');
@@ -2063,14 +2302,91 @@
     }
 
     // Ear Training Mode Controls
+    const startNewEarQuiz = () => {
+      if (!earSession) return;
+      const difficulty = el['ear-difficulty'] ? el['ear-difficulty'].value : 'triads';
+      const barCount = el['ear-bar-count'] ? Number(el['ear-bar-count'].value) : 4;
+      const next = earSession.generateQuestion(state.songKey, { difficulty, barCount });
+      const q = next.question;
+      if (!q) return;
+
+      earSingleBarLoopOwned = false;
+      state.activePresetId = '';
+      state.customTitle = '';
+      state.introEnabled = false;
+      state.outroEnabled = false;
+      state.earRevealed = false;
+      applyLoopRange(null, { silent: true });
+      if (el['loop-mode']) el['loop-mode'].value = 'loopMain';
+      if (el['dsl-input']) el['dsl-input'].value = q.dsl;
+      applyDSLFromEditor({ silentToast: true, keepEdgeBars: false });
+      syncControlsFromState();
+      syncSpeedAndEarPanels();
+      renderChordStreams();
+
+      engine.play('main', 0);
+      updatePlayButtonUI();
+      showToast(`已生成 ${q.barCount} 小节盲听题（${formatKeyLabel(q.songKey)}）`);
+    };
+
+    if (el['btn-ear-new']) {
+      el['btn-ear-new'].addEventListener('click', startNewEarQuiz);
+    }
+    if (el['ear-difficulty']) {
+      el['ear-difficulty'].addEventListener('change', (e) => {
+        if (earSession) earSession.configure({ difficulty: e.target.value });
+        if (state.workspaceMode === 'ear') startNewEarQuiz();
+      });
+    }
+    if (el['ear-bar-count']) {
+      el['ear-bar-count'].addEventListener('change', (e) => {
+        if (earSession) earSession.configure({ barCount: Number(e.target.value) });
+        if (state.workspaceMode === 'ear') startNewEarQuiz();
+      });
+    }
     if (el['btn-ear-play']) {
       el['btn-ear-play'].addEventListener('click', () => {
         if (el['btn-play']) el['btn-play'].click();
       });
     }
+    if (el['btn-ear-tonic']) {
+      el['btn-ear-tonic'].addEventListener('click', () => {
+        const tonicSym = state.songKey.root + (state.songKey.mode === 'minor' ? 'm' : '');
+        const parsed = Chords.parseChord(tonicSym, state.songKey);
+        if (parsed && parsed.valid) {
+          engine.auditionChord(parsed);
+          showToast(`主和弦基准：${parsed.symbol}`);
+        }
+      });
+    }
+    if (el['btn-ear-loop-bar']) {
+      el['btn-ear-loop-bar'].addEventListener('click', () => {
+        if (!earSession) return;
+        const loopBar = earSession.toggleSingleBarLoop();
+        if (loopBar !== null) {
+          earSingleBarLoopOwned = true;
+          applyLoopRange({ startBar: loopBar, endBar: loopBar }, { silent: true });
+          if (engine.isPlaying()) {
+            engine.play('main', loopBar);
+            updatePlayButtonUI();
+          }
+          showToast(`已锁定循环第 ${loopBar + 1} 小节`);
+        } else {
+          earSingleBarLoopOwned = false;
+          applyLoopRange(null, { silent: true });
+          showToast('已恢复全段盲听循环');
+        }
+        syncSpeedAndEarPanels();
+        renderChordStreams();
+      });
+    }
     if (el['btn-ear-toggle-reveal']) {
       el['btn-ear-toggle-reveal'].addEventListener('click', () => {
-        state.earRevealed = !state.earRevealed;
+        if (earSession && earSession.getState().question) {
+          state.earRevealed = earSession.toggleReveal();
+        } else {
+          state.earRevealed = !state.earRevealed;
+        }
         syncSpeedAndEarPanels();
         renderChordStreams();
       });
@@ -2525,17 +2841,65 @@
     }
   }
 
+  function tryLoadFromUrlHash() {
+    if (!Storage || typeof Storage.decodeShareHash !== 'function') return false;
+    const hash = (globalThis.location && globalThis.location.hash) || '';
+    if (!hash || !hash.includes('share=')) return false;
+    const decoded = Storage.decodeShareHash(hash, Chords);
+    if (!decoded) return false;
+    if (!decoded.ok) {
+      showToast(decoded.error || '无法加载分享链接');
+      return false;
+    }
+
+    const d = decoded.data;
+    state.activePresetId = '';
+    state.customTitle = d.name || '';
+    state.bpm = d.bpm;
+    state.beatsPerBar = d.beatsPerBar;
+    state.genre = d.genre;
+    state.complexity = d.complexity;
+    state.songKey = Object.assign({}, d.songKey);
+    state.introEnabled = d.introEnabled;
+    state.introBars = d.introBars;
+    state.outroEnabled = d.outroEnabled;
+    state.outroBars = d.outroBars;
+    state.paletteRoot = d.songKey.root;
+    state.loopRange = null;
+    earSingleBarLoopOwned = false;
+    dismissPendingTranspose();
+
+    state.sections.intro = resizeBarArray(d.transpiled.sections.intro, state.introBars, state.beatsPerBar, 'nc');
+    state.sections.main = resizeBarArray(d.transpiled.sections.main, Math.max(1, Math.min(MAX_MAIN_BARS, d.transpiled.mainBars || 4)), state.beatsPerBar, 'nc');
+    state.sections.outro = resizeBarArray(d.transpiled.sections.outro, state.outroBars, state.beatsPerBar, 'nc');
+    if (el['dsl-input']) el['dsl-input'].value = d.dsl;
+    if (earSession && state.workspaceMode === 'ear') {
+      earSession.syncFromProgression(state);
+    }
+    refreshArrangementAndTimeline();
+    showToast('已从分享链接加载伴奏编曲');
+    return true;
+  }
+
   function init() {
     cacheElements();
     bindGlobalControls();
     bindGuitarRigControls();
-    loadPreset('rock-am');
+    const loadedFromHash = tryLoadFromUrlHash();
+    if (!loadedFromHash) {
+      loadPreset('rock-am');
+    }
     renderPalette();
     syncMixerUIFromEngine();
     syncLoopRangeDropdowns();
     syncFretboardFilterUI();
     syncSpeedTrainerUI();
     setWorkspaceMode(state.workspaceMode);
+    if (globalThis.addEventListener) {
+      globalThis.addEventListener('hashchange', () => {
+        tryLoadFromUrlHash();
+      });
+    }
     engine.preloadSamples();
     rig.preloadAssets();
   }
