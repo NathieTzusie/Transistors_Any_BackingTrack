@@ -519,6 +519,158 @@ test('WorkspaceModes enforces 4-mode isolation, persists active mode, and builds
   assert.equal(maskedStream[1].unmaskedText, 'C · G');
 });
 
+test('A-B bar range loop normalization and chord stream loop markers work accurately', () => {
+  const AudioEngine = require('../js/audio-engine.js');
+  const WorkspaceModes = require('../js/workspace-modes.js');
+
+  assert.equal(AudioEngine.normalizeLoopRange(null, 8), null);
+  assert.equal(AudioEngine.normalizeLoopRange({ startBar: 0, endBar: 2 }, 0), null);
+  assert.deepEqual(
+    AudioEngine.normalizeLoopRange({ startBar: 5, endBar: 2 }, 8),
+    { startBar: 2, endBar: 5 }
+  );
+  // Clamps gracefully when main bar count shrinks from 8 to 4
+  assert.deepEqual(
+    AudioEngine.normalizeLoopRange({ startBar: 2, endBar: 7 }, 4),
+    { startBar: 2, endBar: 3 }
+  );
+
+  const sampleState = {
+    bpm: 100,
+    beatsPerBar: 4,
+    genre: 'rock',
+    complexity: 2,
+    songKey: { root: 'A', mode: 'minor' },
+    introEnabled: false,
+    outroEnabled: false,
+    sections: {
+      intro: [],
+      main: [
+        { beats: ['Am', 'hold', 'hold', 'hold'] },
+        { beats: ['F', 'hold', 'hold', 'hold'] },
+        { beats: ['C', 'hold', 'hold', 'hold'] },
+        { beats: ['G', 'hold', 'hold', 'hold'] }
+      ],
+      outro: []
+    }
+  };
+  const timeline = Patterns.generateTimelineEvents(sampleState);
+  const stream = WorkspaceModes.buildChordStreamModel(sampleState, timeline, {
+    loopRange: { startBar: 1, endBar: 2 }
+  });
+  assert.equal(stream[0].outsideLoopRange, true);
+  assert.equal(stream[0].inLoopRange, false);
+  assert.equal(stream[1].inLoopRange, true);
+  assert.equal(stream[1].isLoopStart, true);
+  assert.equal(stream[1].isLoopEnd, false);
+  assert.equal(stream[2].inLoopRange, true);
+  assert.equal(stream[2].isLoopStart, false);
+  assert.equal(stream[2].isLoopEnd, true);
+  assert.equal(stream[3].outsideLoopRange, true);
+});
+
+test('Fretboard position presets and CAGED 5-shape locks filter neck zones accurately', () => {
+  const Fretboard = require('../js/fretboard.js');
+
+  assert.equal(Fretboard.POSITION_PRESETS.length, 5);
+  assert.deepEqual(Fretboard.CAGED_SHAPES, ['off', 'C', 'A', 'G', 'E', 'D']);
+
+  assert.deepEqual(Fretboard.getCagedFretWindows('A', 'E'), [{ minFret: 5, maxFret: 8 }]);
+  assert.deepEqual(Fretboard.getCagedFretWindows('C', 'C'), [
+    { minFret: 0, maxFret: 3 },
+    { minFret: 12, maxFret: 15 }
+  ]);
+  assert.deepEqual(Fretboard.getCagedFretWindows('C', 'G'), [{ minFret: 5, maxFret: 8 }]);
+  assert.deepEqual(Fretboard.getCagedFretWindows('C', 'A'), [{ minFret: 3, maxFret: 6 }]);
+  assert.deepEqual(Fretboard.getCagedFretWindows('C', 'D'), [{ minFret: 10, maxFret: 13 }]);
+
+  const posFilter = Fretboard.resolveFretFilter({ positionId: 'pos5', songKey: { root: 'A', mode: 'minor' } });
+  assert.equal(posFilter.active, true);
+  assert.equal(posFilter.mode, 'position');
+  assert.deepEqual(posFilter.windows, [{ minFret: 5, maxFret: 9 }]);
+
+  const mockEl = { innerHTML: '' };
+  const chordAm = Chords.parseChord('Am');
+  const rendered = Fretboard.renderFretboardSVG(mockEl, {
+    chord: chordAm,
+    songKey: { root: 'A', mode: 'minor' },
+    scaleMode: 'pentatonic',
+    cagedShape: 'E'
+  });
+  assert.equal(rendered.filter.active, true);
+  assert.equal(rendered.filter.label, 'A · E 指型');
+  assert.ok(mockEl.innerHTML.includes('class="fret-zone-highlight"'));
+  assert.ok(mockEl.innerHTML.includes('data-fret="5" data-in-zone="true"'));
+  assert.ok(mockEl.innerHTML.includes('data-fret="1" data-in-zone="false"') || mockEl.innerHTML.includes('data-fret="0" data-in-zone="false"'));
+});
+
+test('SpeedTrainer state machine increments BPM on loop boundaries, pauses, resets, and clamps at target', () => {
+  const SpeedTrainer = require('../js/speed-trainer.js');
+
+  const trainer = SpeedTrainer.createTrainer({
+    startBpm: 90,
+    targetBpm: 98,
+    stepBpm: 4,
+    loopsPerStep: 2,
+    subdivision: 2
+  });
+
+  assert.equal(trainer.getState().currentBpm, 90);
+  assert.equal(trainer.getState().subdivision, 2);
+  assert.equal(trainer.getState().enabled, false);
+
+  // Disabled trainer ignores loop completions
+  assert.equal(trainer.onLoopCompleted().changedBpm, false);
+
+  trainer.start();
+  assert.equal(trainer.getState().enabled, true);
+
+  // Loop 1 at 90 BPM -> no bump yet
+  const r1 = trainer.onLoopCompleted();
+  assert.equal(r1.changedBpm, false);
+  assert.equal(r1.bpm, 90);
+  assert.equal(r1.state.loopsInCurrentStep, 1);
+
+  // Loop 2 at 90 BPM -> bumps to 94 BPM (50% progress)
+  const r2 = trainer.onLoopCompleted();
+  assert.equal(r2.changedBpm, true);
+  assert.equal(r2.bpm, 94);
+  assert.equal(r2.state.progressPct, 50);
+
+  // Pause freezes increments even when loops finish
+  trainer.togglePause();
+  assert.equal(trainer.getState().paused, true);
+  assert.equal(trainer.onLoopCompleted().changedBpm, false);
+  assert.equal(trainer.onLoopCompleted().changedBpm, false);
+  assert.equal(trainer.getState().currentBpm, 94);
+
+  // Resume and finish two more loops -> clamps at 98 BPM (100% progress)
+  trainer.togglePause();
+  trainer.onLoopCompleted();
+  const rFinal = trainer.onLoopCompleted();
+  assert.equal(rFinal.changedBpm, true);
+  assert.equal(rFinal.bpm, 98);
+  assert.equal(rFinal.justReachedTarget, true);
+  assert.equal(rFinal.state.reachedTarget, true);
+  assert.equal(rFinal.state.progressPct, 100);
+
+  // Further loops do not exceed targetBpm
+  assert.equal(trainer.onLoopCompleted().bpm, 98);
+
+  // Reset returns cleanly to startBpm
+  trainer.resetToStart();
+  assert.equal(trainer.getState().currentBpm, 90);
+  assert.equal(trainer.getState().loopsInCurrentStep, 0);
+  assert.equal(trainer.getState().reachedTarget, false);
+
+  // Subdivision configure clamps properly
+  trainer.configure({ subdivision: 3 });
+  assert.equal(trainer.getState().subdivision, 3);
+  trainer.configure({ subdivision: 99 });
+  assert.equal(trainer.getState().subdivision, 3);
+});
+
+
 
 
 

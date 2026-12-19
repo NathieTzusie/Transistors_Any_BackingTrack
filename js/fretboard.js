@@ -55,13 +55,114 @@
     };
   }
 
+  const POSITION_PRESETS = [
+    { id: 'all',   label: '全指板 (0–15)', minFret: 0,  maxFret: 15 },
+    { id: 'open',  label: '开放把位 (0–4)', minFret: 0,  maxFret: 4  },
+    { id: 'pos5',  label: '第5把位 (5–9)',  minFret: 5,  maxFret: 9  },
+    { id: 'pos9',  label: '第9把位 (9–13)', minFret: 9,  maxFret: 13 },
+    { id: 'pos12', label: '高把位 (12–15)', minFret: 12, maxFret: 15 }
+  ];
+
+  const CAGED_SHAPES = ['off', 'C', 'A', 'G', 'E', 'D'];
+
+  function mergeWindows(windows) {
+    const sorted = windows.slice().sort((a, b) => a.minFret - b.minFret);
+    const merged = [];
+    for (const w of sorted) {
+      if (!merged.length || w.minFret > merged[merged.length - 1].maxFret + 1) {
+        merged.push({ minFret: w.minFret, maxFret: w.maxFret });
+      } else {
+        merged[merged.length - 1].maxFret = Math.max(merged[merged.length - 1].maxFret, w.maxFret);
+      }
+    }
+    return merged;
+  }
+
+  function getCagedFretWindows(rootName, shape) {
+    if (!shape || shape === 'off' || !CAGED_SHAPES.includes(shape)) {
+      return [{ minFret: 0, maxFret: MAX_FRET }];
+    }
+    const rootPc = Math.max(0, Chords.parseNoteName(rootName || 'A'));
+    const rA = (rootPc - 9 + 12) % 12;
+    const rE = (rootPc - 4 + 12) % 12;
+    const rD = (rootPc - 2 + 12) % 12;
+
+    let baseMin = 0;
+    let baseMax = 3;
+    if (shape === 'C') { baseMin = rA - 3; baseMax = rA; }
+    else if (shape === 'A') { baseMin = rA; baseMax = rA + 3; }
+    else if (shape === 'G') { baseMin = rE - 3; baseMax = rE; }
+    else if (shape === 'E') { baseMin = rE; baseMax = rE + 3; }
+    else if (shape === 'D') { baseMin = rD; baseMax = rD + 3; }
+
+    const validWide = [];
+    const validAny = [];
+    for (const shift of [-12, 0, 12]) {
+      const lo = Math.max(0, baseMin + shift);
+      const hi = Math.min(MAX_FRET, baseMax + shift);
+      if (hi >= lo) {
+        const win = { minFret: lo, maxFret: hi };
+        validAny.push(win);
+        if (hi - lo >= 2) validWide.push(win);
+      }
+    }
+
+    const picked = validWide.length ? validWide : validAny;
+    return picked.length ? mergeWindows(picked) : [{ minFret: 0, maxFret: MAX_FRET }];
+  }
+
+  function resolveFretFilter(opts) {
+    const options = opts || {};
+    const cagedShape = CAGED_SHAPES.includes(options.cagedShape) ? options.cagedShape : 'off';
+    const keyRoot = (options.songKey && options.songKey.root) || 'A';
+
+    if (cagedShape !== 'off') {
+      return {
+        active: true,
+        mode: 'caged',
+        cagedShape,
+        positionId: 'all',
+        label: `${keyRoot} · ${cagedShape} 指型`,
+        windows: getCagedFretWindows(keyRoot, cagedShape)
+      };
+    }
+
+    const preset = POSITION_PRESETS.find((p) => p.id === options.positionId) || POSITION_PRESETS[0];
+    if (preset.id === 'all') {
+      return {
+        active: false,
+        mode: 'all',
+        cagedShape: 'off',
+        positionId: 'all',
+        label: preset.label,
+        windows: [{ minFret: 0, maxFret: MAX_FRET }]
+      };
+    }
+
+    return {
+      active: true,
+      mode: 'position',
+      cagedShape: 'off',
+      positionId: preset.id,
+      label: preset.label,
+      windows: [{ minFret: preset.minFret, maxFret: preset.maxFret }]
+    };
+  }
+
+  function isFretInWindows(fret, windows) {
+    if (!windows || !windows.length) return true;
+    return windows.some((w) => fret >= w.minFret && fret <= w.maxFret);
+  }
+
   function renderFretboardSVG(container, opts) {
     if (!container) return;
-    const chord = opts.chord || null;
-    const songKey = opts.songKey || { root: 'A', mode: 'minor' };
-    const scaleMode = opts.scaleMode || 'chord';
+    const options = opts || {};
+    const chord = options.chord || null;
+    const songKey = options.songKey || { root: 'A', mode: 'minor' };
+    const scaleMode = options.scaleMode || 'chord';
 
     const scaleData = getActiveScaleForMode(chord, songKey, scaleMode);
+    const filter = resolveFretFilter(options);
     const scalePcSet = new Set(scaleData.scaleIntervals.map((iv) => (scaleData.scaleRootPc + iv) % 12));
 
     // Map pitch class -> chord tone role for highlighting target notes
@@ -112,6 +213,19 @@
     // Nut (Fret 0 bar)
     parts.push(`<rect x="${padLeft - 5}" y="${padTop - 8}" width="6" height="${boardH + 16}" rx="1" fill="#D8CFC2"/>`);
 
+    // Highlighted Position / CAGED zone box
+    if (filter.active) {
+      for (const w of filter.windows) {
+        const x0 = w.minFret === 0 ? (padLeft - 24) : fretX[w.minFret - 1];
+        const x1 = fretX[w.maxFret];
+        parts.push(
+          `<rect class="fret-zone-highlight" x="${x0.toFixed(1)}" y="${(padTop - 10).toFixed(1)}" ` +
+          `width="${Math.max(12, x1 - x0).toFixed(1)}" height="${(boardH + 20).toFixed(1)}" rx="4" ` +
+          `fill="rgba(229, 154, 59, 0.11)" stroke="rgba(229, 154, 59, 0.55)" stroke-width="1.4" stroke-dasharray="4 3"/>`
+        );
+      }
+    }
+
     // Fret inlay dots & fret wires
     for (let f = 1; f <= MAX_FRET; f++) {
       const x = fretX[f];
@@ -131,11 +245,12 @@
 
       // Fret number label below board
       const isMarked = SINGLE_DOT_FRETS.has(f) || DOUBLE_DOT_FRETS.has(f);
-      parts.push(`<text x="${midX.toFixed(1)}" y="${height - 10}" text-anchor="middle" font-size="11" font-weight="${isMarked ? '700' : '400'}" fill="${isMarked ? '#D6B88D' : '#7D838F'}">${f}</text>`);
+      const inZoneLabel = !filter.active || isFretInWindows(f, filter.windows);
+      parts.push(`<text x="${midX.toFixed(1)}" y="${height - 10}" text-anchor="middle" font-size="11" font-weight="${isMarked ? '700' : '400'}" fill="${inZoneLabel ? (isMarked ? '#D6B88D' : '#9CA3AF') : '#4D525C'}">${f}</text>`);
     }
 
     // Open nut label
-    parts.push(`<text x="${padLeft - 14}" y="${height - 10}" text-anchor="middle" font-size="11" fill="#7D838F">0</text>`);
+    parts.push(`<text x="${padLeft - 14}" y="${height - 10}" text-anchor="middle" font-size="11" fill="${(!filter.active || isFretInWindows(0, filter.windows)) ? '#9CA3AF' : '#4D525C'}">0</text>`);
 
     // Strings & tuning labels
     STRINGS.forEach((str, sIdx) => {
@@ -192,8 +307,9 @@
           radius = 9.8;
         }
 
-        const opacity = !role && !inScale ? '0' : '1';
-        parts.push(`<g opacity="${opacity}">`);
+        const inZone = !filter.active || isFretInWindows(f, filter.windows);
+        const opacity = inZone ? '1' : '0.14';
+        parts.push(`<g class="fret-note-marker" data-fret="${f}" data-in-zone="${inZone}" opacity="${opacity}">`);
         parts.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${radius}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeW}"/>`);
         parts.push(`<text x="${cx.toFixed(1)}" y="${(cy + 3.5).toFixed(1)}" text-anchor="middle" font-size="${noteLabel.length > 1 ? '9' : '10'}" font-weight="700" fill="${textColor}">${noteLabel}</text>`);
         parts.push(`</g>`);
@@ -202,10 +318,15 @@
 
     parts.push(`</svg>`);
     container.innerHTML = parts.join('');
-    return scaleData;
+    return Object.assign({}, scaleData, { filter });
   }
 
   const FretboardAPI = {
+    POSITION_PRESETS,
+    CAGED_SHAPES,
+    getCagedFretWindows,
+    resolveFretFilter,
+    isFretInWindows,
     getActiveScaleForMode,
     renderFretboardSVG
   };

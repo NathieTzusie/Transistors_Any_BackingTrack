@@ -6,7 +6,7 @@
   <title>Transistor Backing Studio · 电吉他 Solo 伴奏工作站</title>
   <meta name="description" content="网页版电吉他 Solo 伴奏生成工作站：支持自定义和弦进行转译、拖拽编曲、16小节多轨时间轴、钢琴/民谣吉他/贝斯/架子鼓伴奏与动态指板音阶提示。" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231C1E22'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23E59A3B' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23E05246'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/style.css?v=2" />
 </head>
 <body>
   <div class="studio-shell">
@@ -309,13 +309,20 @@
             <span id="solo-section-status" class="daw-hint">MAIN · 8 小节</span>
           </div>
           <div class="solo-stream-tools">
+            <div class="ab-loop-ctrl" aria-label="Solo A-B 局部循环">
+              <span class="ctrl-label">A–B 循环</span>
+              <select id="solo-ab-start" class="select-ctrl select-xs" aria-label="循环起点小节"></select>
+              <span class="ab-arrow">→</span>
+              <select id="solo-ab-end" class="select-ctrl select-xs" aria-label="循环终点小节"></select>
+              <button id="btn-solo-ab-clear" class="btn btn-sm hidden" type="button">清除</button>
+            </div>
             <div id="solo-quick-mixer" class="quick-mix-group" role="group" aria-label="伴奏乐器快速开关">
               <button type="button" class="quick-mix-pill active" data-quick-inst="piano" title="开关钢琴轨">钢琴</button>
               <button type="button" class="quick-mix-pill active" data-quick-inst="guitar" title="开关民谣吉他轨">民谣吉他</button>
               <button type="button" class="quick-mix-pill active" data-quick-inst="bass" title="开关贝斯轨">贝斯</button>
               <button type="button" class="quick-mix-pill active" data-quick-inst="drums" title="开关架子鼓轨">架子鼓</button>
             </div>
-            <span class="daw-hint">单击小节选定指板 · 双击跳转播放</span>
+            <span class="daw-hint">单击选定 · Shift+单击/拖拽框选 A–B</span>
           </div>
         </div>
         <div id="solo-chord-strip" class="chord-stream-grid solo-large"></div>
@@ -364,6 +371,23 @@
         <div id="fretboard-drawer" class="fretboard-drawer">
           <div class="fretboard-legend">
             <span id="fretboard-scale-caption">当前指板高亮：A 自然小调 (Aeolian)</span>
+            <div class="fretboard-filter-bar" aria-label="指板把位与 CAGED 锁定">
+              <select id="fret-position-select" class="select-ctrl select-xs" aria-label="指板把位区间">
+                <option value="all">全指板 (0–15)</option>
+                <option value="open">开放把位 (0–4)</option>
+                <option value="pos5">第5把位 (5–9)</option>
+                <option value="pos9">第9把位 (9–13)</option>
+                <option value="pos12">高把位 (12–15)</option>
+              </select>
+              <div id="caged-shape-group" class="segmented-ctrl" role="group" aria-label="CAGED 指型锁定">
+                <button type="button" class="seg-btn active" data-caged="off">CAGED: 关</button>
+                <button type="button" class="seg-btn" data-caged="C">C</button>
+                <button type="button" class="seg-btn" data-caged="A">A</button>
+                <button type="button" class="seg-btn" data-caged="G">G</button>
+                <button type="button" class="seg-btn" data-caged="E">E</button>
+                <button type="button" class="seg-btn" data-caged="D">D</button>
+              </div>
+            </div>
             <div class="legend-items">
               <span><i class="legend-dot" style="background:#D94E43;"></i>根音 R</span>
               <span><i class="legend-dot" style="background:#E59A3B;"></i>三音 3/b3</span>
@@ -385,32 +409,85 @@
             <span>训练段落和弦流</span>
             <span id="speed-live-pos-badge" class="daw-hint">READY · M1.1</span>
           </div>
-          <span class="daw-hint">单击小节选定 · 播放中单击立即跳转</span>
+          <div class="solo-stream-tools">
+            <div class="ab-loop-ctrl" aria-label="弹速训练 A-B 局部循环">
+              <span class="ctrl-label">A–B 循环</span>
+              <select id="speed-ab-start" class="select-ctrl select-xs" aria-label="训练循环起点小节"></select>
+              <span class="ab-arrow">→</span>
+              <select id="speed-ab-end" class="select-ctrl select-xs" aria-label="训练循环终点小节"></select>
+              <button id="btn-speed-ab-clear" class="btn btn-sm hidden" type="button">清除</button>
+            </div>
+            <span class="daw-hint">Shift+单击或拖拽小节可框选 A–B 循环</span>
+          </div>
         </div>
         <div id="speed-chord-strip" class="chord-stream-grid compact"></div>
       </div>
 
       <div class="speed-dashboard-card">
         <div class="speed-hero-col">
-          <span class="ctrl-label">BPM · 当前训练速度</span>
+          <span id="speed-trainer-status-badge" class="sample-badge">手动定速模式</span>
           <div id="speed-live-bpm-val" class="speed-bpm-hero">108</div>
+          <div id="speed-next-step-hint" class="daw-hint">点击右侧「启动递增训练」开始按轮次自动提速</div>
+          <div class="speed-progress-track" aria-label="提速训练进度">
+            <div id="speed-progress-fill" class="speed-progress-fill" style="width:0%;"></div>
+          </div>
           <div class="speed-delta-row" role="group" aria-label="快速调速">
-            <button type="button" class="btn btn-sm" data-bpm-delta="-10">−10</button>
             <button type="button" class="btn btn-sm" data-bpm-delta="-5">−5</button>
             <button type="button" class="btn btn-sm" data-bpm-delta="-2">−2</button>
             <button type="button" class="btn btn-sm" data-bpm-delta="+2">+2</button>
             <button type="button" class="btn btn-sm" data-bpm-delta="+5">+5</button>
-            <button type="button" class="btn btn-sm" data-bpm-delta="+10">+10</button>
           </div>
-          <button id="btn-speed-metronome" class="btn btn-toggle btn-sm" type="button">节拍器引导</button>
         </div>
 
-        <div class="speed-summary-col">
-          <h2 class="panel-title">当前训练曲目概况</h2>
-          <p id="speed-prog-summary" class="speed-summary-text">A 小调 · Pop / Rock · 8 小节</p>
-          <p class="palette-tip">
-            当前已开放大字号实时速度仪表盘与步进微调；A–B 小节局部循环与每 N 遍自动递增 BPM 将在 Phase 2 接入此工作区。
-          </p>
+        <div class="speed-controls-col">
+          <div class="speed-config-grid">
+            <div class="ctrl-cluster">
+              <span class="ctrl-label">起始 BPM</span>
+              <input id="speed-start-bpm" class="lcd-num" type="number" min="40" max="240" value="90" aria-label="起始 BPM" />
+            </div>
+            <div class="ctrl-cluster">
+              <span class="ctrl-label">目标 BPM</span>
+              <input id="speed-target-bpm" class="lcd-num" type="number" min="40" max="240" value="130" aria-label="目标 BPM" />
+            </div>
+            <div class="ctrl-cluster">
+              <span class="ctrl-label">每次递增</span>
+              <select id="speed-step-bpm" class="select-ctrl select-xs" aria-label="每次递增 BPM">
+                <option value="1">+1 BPM</option>
+                <option value="2">+2 BPM</option>
+                <option value="3">+3 BPM</option>
+                <option value="4" selected>+4 BPM</option>
+                <option value="5">+5 BPM</option>
+                <option value="8">+8 BPM</option>
+                <option value="10">+10 BPM</option>
+              </select>
+            </div>
+            <div class="ctrl-cluster">
+              <span class="ctrl-label">每级循环</span>
+              <div id="speed-loops-group" class="segmented-ctrl" role="group" aria-label="每级循环遍数">
+                <button type="button" class="seg-btn" data-loops-step="1">1遍</button>
+                <button type="button" class="seg-btn active" data-loops-step="2">2遍</button>
+                <button type="button" class="seg-btn" data-loops-step="4">4遍</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="speed-subdiv-row">
+            <span class="ctrl-label">节拍细分引导</span>
+            <button id="btn-speed-metronome" class="btn btn-toggle btn-sm" type="button">节拍器</button>
+            <div id="speed-subdivision-group" class="segmented-ctrl" role="group" aria-label="节拍细分引导音">
+              <button type="button" class="seg-btn active" data-subdiv="1">4分</button>
+              <button type="button" class="seg-btn" data-subdiv="2">8分</button>
+              <button type="button" class="seg-btn" data-subdiv="3">三连音</button>
+              <button type="button" class="seg-btn" data-subdiv="4">16分</button>
+            </div>
+          </div>
+
+          <div class="speed-action-row">
+            <button id="btn-speed-start" class="btn btn-primary" type="button">▶ 启动递增训练</button>
+            <button id="btn-speed-pause" class="btn" type="button" disabled>⏸ 暂停递增</button>
+            <button id="btn-speed-reset" class="btn" type="button">↺ 重置回起始速度</button>
+          </div>
+          <p id="speed-prog-summary" class="palette-tip" style="margin:0;">A 小调 · Pop / Rock · 8 小节</p>
         </div>
       </div>
     </section>
@@ -440,12 +517,13 @@
 
   <div id="studio-toast" class="studio-toast" role="status" aria-live="polite"></div>
 
-  <script src="js/chords.js"></script>
-  <script src="js/patterns.js"></script>
-  <script src="js/audio-engine.js"></script>
-  <script src="js/fretboard.js"></script>
-  <script src="js/storage.js"></script>
-  <script src="js/workspace-modes.js"></script>
-  <script src="js/app.js"></script>
+  <script src="js/chords.js?v=2"></script>
+  <script src="js/patterns.js?v=2"></script>
+  <script src="js/audio-engine.js?v=2"></script>
+  <script src="js/fretboard.js?v=2"></script>
+  <script src="js/storage.js?v=2"></script>
+  <script src="js/speed-trainer.js?v=2"></script>
+  <script src="js/workspace-modes.js?v=2"></script>
+  <script src="js/app.js?v=2"></script>
 </body>
 </html>

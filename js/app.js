@@ -1,7 +1,7 @@
 (function (root) {
   'use strict';
 
-  const { Chords, Patterns, AudioEngine, Fretboard, Storage, WorkspaceModes } = root.BackingTrack;
+  const { Chords, Patterns, AudioEngine, Fretboard, Storage, SpeedTrainer, WorkspaceModes } = root.BackingTrack;
 
   const MAX_MAIN_BARS = 16;
 
@@ -27,6 +27,9 @@
     paletteRoot: 'C',
     scaleMode: 'chord',  // 'chord' | 'pentatonic' | 'blues'
     fretboardOpen: true,
+    fretPosition: 'all',
+    cagedShape: 'off',
+    loopRange: null,
     irPreviewOpen: false,
     earRevealed: false,
     activePresetId: 'rock-am',
@@ -43,6 +46,9 @@
 
   const engine = AudioEngine.createEngine();
   const storage = Storage ? Storage.createStorage() : null;
+  const speedTrainer = SpeedTrainer
+    ? SpeedTrainer.createTrainer({ startBpm: 90, targetBpm: 130, stepBpm: 4, loopsPerStep: 2, subdivision: 1 })
+    : null;
 
   // DOM Cache
   const el = {};
@@ -50,7 +56,13 @@
     const ids = [
       'workspace-mode-tabs', 'mode-panel-create', 'mode-panel-solo', 'mode-panel-speed', 'mode-panel-ear',
       'solo-section-status', 'solo-quick-mixer', 'solo-chord-strip',
+      'solo-ab-start', 'solo-ab-end', 'btn-solo-ab-clear',
+      'fret-position-select', 'caged-shape-group',
       'speed-live-pos-badge', 'speed-chord-strip', 'speed-live-bpm-val', 'speed-prog-summary', 'btn-speed-metronome',
+      'speed-ab-start', 'speed-ab-end', 'btn-speed-ab-clear',
+      'speed-trainer-status-badge', 'speed-next-step-hint', 'speed-progress-fill',
+      'speed-start-bpm', 'speed-target-bpm', 'speed-step-bpm', 'speed-loops-group', 'speed-subdivision-group',
+      'btn-speed-start', 'btn-speed-pause', 'btn-speed-reset',
       'ear-key-badge', 'btn-ear-play', 'btn-ear-toggle-reveal', 'ear-chord-strip',
       'preset-select', 'btn-open-save-bar', 'save-library-panel', 'save-prog-name',
       'btn-save-new', 'btn-save-overwrite', 'btn-export-json', 'btn-import-json',
@@ -401,6 +413,9 @@
       el.studioShell.dataset.workspaceMode = state.workspaceMode;
       el.studioShell.dataset.earBlind = String(state.workspaceMode === 'ear' && !state.earRevealed);
     }
+    syncSpeedTrainerUI();
+    syncFretboardFilterUI();
+    syncLoopRangeDropdowns();
   }
 
   function setWorkspaceMode(nextMode) {
@@ -439,6 +454,137 @@
     updateSoloStageDisplay(vPos);
   }
 
+  function syncLoopRangeDropdowns() {
+    const mainCount = state.sections.main.length;
+    if (state.loopRange) {
+      state.loopRange = AudioEngine.normalizeLoopRange(state.loopRange, mainCount);
+    }
+
+    const startOpts = ['<option value="">关</option>'];
+    const endOpts = ['<option value="">—</option>'];
+    for (let i = 0; i < mainCount; i++) {
+      startOpts.push(`<option value="${i}">M${i + 1}</option>`);
+      endOpts.push(`<option value="${i}">M${i + 1}</option>`);
+    }
+    const startHtml = startOpts.join('');
+    const endHtml = endOpts.join('');
+
+    const pairs = [
+      { startEl: el['solo-ab-start'], endEl: el['solo-ab-end'], clearEl: el['btn-solo-ab-clear'] },
+      { startEl: el['speed-ab-start'], endEl: el['speed-ab-end'], clearEl: el['btn-speed-ab-clear'] }
+    ];
+    pairs.forEach(({ startEl, endEl, clearEl }) => {
+      if (startEl) {
+        if (startEl.dataset.barCount !== String(mainCount)) {
+          startEl.innerHTML = startHtml;
+          startEl.dataset.barCount = String(mainCount);
+        }
+        startEl.value = state.loopRange ? String(state.loopRange.startBar) : '';
+      }
+      if (endEl) {
+        if (endEl.dataset.barCount !== String(mainCount)) {
+          endEl.innerHTML = endHtml;
+          endEl.dataset.barCount = String(mainCount);
+        }
+        endEl.value = state.loopRange ? String(state.loopRange.endBar) : '';
+      }
+      if (clearEl) {
+        clearEl.classList.toggle('hidden', !state.loopRange);
+      }
+    });
+  }
+
+  function applyLoopRange(nextRange, opts) {
+    const options = opts || {};
+    const mainCount = state.sections.main.length;
+    state.loopRange = nextRange ? AudioEngine.normalizeLoopRange(nextRange, mainCount) : null;
+    engine.setLoopRange(state.loopRange);
+    syncLoopRangeDropdowns();
+    renderChordStreams(engine.isPlaying() ? engine.getVisualPosition() : null);
+    updateSoloStageDisplay(engine.isPlaying() ? engine.getVisualPosition() : null);
+    if (!options.silent) {
+      showToast(state.loopRange
+        ? `已锁定 A–B 循环：M${state.loopRange.startBar + 1} → M${state.loopRange.endBar + 1}`
+        : '已清除 A–B 局部循环');
+    }
+  }
+
+  function syncSpeedTrainerUI() {
+    if (!speedTrainer) return;
+    const st = speedTrainer.getState();
+
+    if (el['speed-start-bpm'] && document.activeElement !== el['speed-start-bpm']) {
+      el['speed-start-bpm'].value = String(st.startBpm);
+    }
+    if (el['speed-target-bpm'] && document.activeElement !== el['speed-target-bpm']) {
+      el['speed-target-bpm'].value = String(st.targetBpm);
+    }
+    if (el['speed-step-bpm']) {
+      el['speed-step-bpm'].value = String(st.stepBpm);
+    }
+    if (el['speed-loops-group']) {
+      el['speed-loops-group'].querySelectorAll('[data-loops-step]').forEach((btn) => {
+        btn.classList.toggle('active', Number(btn.dataset.loopsStep) === st.loopsPerStep);
+      });
+    }
+    if (el['speed-subdivision-group']) {
+      el['speed-subdivision-group'].querySelectorAll('[data-subdiv]').forEach((btn) => {
+        btn.classList.toggle('active', Number(btn.dataset.subdiv) === st.subdivision);
+      });
+    }
+    if (el['speed-progress-fill']) {
+      el['speed-progress-fill'].style.width = `${st.progressPct}%`;
+      el['speed-progress-fill'].classList.toggle('is-complete', st.enabled && st.reachedTarget);
+    }
+    if (el['speed-trainer-status-badge']) {
+      const badge = el['speed-trainer-status-badge'];
+      badge.classList.remove('is-ready', 'is-fallback');
+      if (!st.enabled) {
+        badge.textContent = '手动定速模式';
+      } else if (st.reachedTarget) {
+        badge.textContent = `已达目标 ${st.targetBpm} BPM`;
+        badge.classList.add('is-ready');
+      } else if (st.paused) {
+        badge.textContent = '已暂停递增';
+        badge.classList.add('is-fallback');
+      } else {
+        badge.textContent = `自动递增中 · 第 ${st.loopsInCurrentStep + 1}/${st.loopsPerStep} 遍`;
+        badge.classList.add('is-ready');
+      }
+    }
+    if (el['speed-next-step-hint']) {
+      if (!st.enabled) {
+        el['speed-next-step-hint'].textContent = `设定 ${st.startBpm} → ${st.targetBpm} BPM（每 ${st.loopsPerStep} 遍 +${st.stepBpm}）`;
+      } else if (st.reachedTarget) {
+        el['speed-next-step-hint'].textContent = `已完成 ${st.totalLoopsCompleted} 遍循环，当前保持目标速度 ${st.targetBpm} BPM`;
+      } else if (st.paused) {
+        el['speed-next-step-hint'].textContent = `当前锁定 ${st.currentBpm} BPM（已完成 ${st.totalLoopsCompleted} 遍）`;
+      } else {
+        const remain = Math.max(1, st.loopsPerStep - st.loopsInCurrentStep);
+        el['speed-next-step-hint'].textContent = `再完成 ${remain} 遍升至 ${st.nextBpm} BPM（进度 ${st.progressPct}%）`;
+      }
+    }
+    if (el['btn-speed-start']) {
+      el['btn-speed-start'].textContent = st.enabled ? '⏹ 结束递增' : '▶ 启动递增训练';
+      el['btn-speed-start'].classList.toggle('is-playing', st.enabled);
+    }
+    if (el['btn-speed-pause']) {
+      el['btn-speed-pause'].disabled = !st.enabled;
+      el['btn-speed-pause'].textContent = st.paused ? '▶ 恢复递增' : '⏸ 暂停递增';
+    }
+  }
+
+  function syncFretboardFilterUI() {
+    if (el['fret-position-select']) {
+      el['fret-position-select'].value = state.fretPosition;
+    }
+    if (el['caged-shape-group']) {
+      el['caged-shape-group'].querySelectorAll('[data-caged]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.caged === state.cagedShape);
+      });
+    }
+  }
+
   function renderStreamCardsMarkup(model, opts) {
     const options = opts || {};
     const beatsPerBar = state.beatsPerBar || 4;
@@ -447,12 +593,21 @@
       const cls = [
         'stream-bar-card',
         bar.isActiveBar ? 'is-active' : '',
-        isSelected ? 'is-selected' : ''
+        isSelected ? 'is-selected' : '',
+        bar.inLoopRange ? 'in-loop-range' : '',
+        bar.outsideLoopRange ? 'outside-loop-range' : ''
       ].filter(Boolean).join(' ');
 
       const pipsHtml = [];
       for (let b = 0; b < beatsPerBar; b++) {
         pipsHtml.push(`<span class="stream-beat-pip${bar.isActiveBar && b === bar.activeBeatIndex ? ' active' : ''}" data-pip-beat="${b}"></span>`);
+      }
+
+      let loopTag = '';
+      if (!options.masked && bar.inLoopRange) {
+        if (bar.isLoopStart && bar.isLoopEnd) loopTag = '<span class="stream-loop-tag">A·B</span>';
+        else if (bar.isLoopStart) loopTag = '<span class="stream-loop-tag">A</span>';
+        else if (bar.isLoopEnd) loopTag = '<span class="stream-loop-tag">B</span>';
       }
 
       let bodyHtml;
@@ -469,8 +624,8 @@
       }
 
       return (
-        `<div class="${cls}" data-stream-bar="${bar.barIndex}" role="button" tabindex="0" title="${options.masked ? '盲听小节' : `第 ${bar.barNumber} 小节`}">` +
-          `<div class="stream-bar-meta"><span>${bar.label}</span><span class="stream-bar-beat-pips">${pipsHtml.join('')}</span></div>` +
+        `<div class="${cls}" data-stream-bar="${bar.barIndex}" role="button" tabindex="0" title="${options.masked ? '盲听小节' : `第 ${bar.barNumber} 小节（Shift+单击或拖拽框选 A–B）`}">` +
+          `<div class="stream-bar-meta"><span class="stream-bar-meta-left"><span>${bar.label}</span>${loopTag}</span><span class="stream-bar-beat-pips">${pipsHtml.join('')}</span></div>` +
           bodyHtml +
         `</div>`
       );
@@ -479,9 +634,51 @@
 
   function bindStreamCardEvents(container, interactive) {
     if (!container || !interactive) return;
+    let dragStartBar = null;
+    let dragMoved = false;
+    let suppressClick = false;
+
+    const finishDrag = (endBar) => {
+      if (dragStartBar !== null && dragMoved && typeof endBar === 'number') {
+        suppressClick = true;
+        applyLoopRange({ startBar: dragStartBar, endBar });
+      }
+      dragStartBar = null;
+      dragMoved = false;
+    };
+
     container.querySelectorAll('[data-stream-bar]').forEach((card) => {
       const barIdx = Number(card.dataset.streamBar);
-      card.addEventListener('click', () => {
+
+      card.addEventListener('mousedown', (e) => {
+        if (e.button !== 0 || e.shiftKey) return;
+        dragStartBar = barIdx;
+        dragMoved = false;
+      });
+      card.addEventListener('mouseenter', () => {
+        if (dragStartBar !== null && barIdx !== dragStartBar) {
+          dragMoved = true;
+        }
+      });
+      card.addEventListener('mouseup', () => {
+        if (dragStartBar !== null && dragMoved) {
+          finishDrag(barIdx);
+        } else {
+          dragStartBar = null;
+          dragMoved = false;
+        }
+      });
+
+      card.addEventListener('click', (e) => {
+        if (suppressClick) {
+          suppressClick = false;
+          return;
+        }
+        if (e.shiftKey) {
+          const anchor = state.selectedSlot.section === 'main' ? state.selectedSlot.barIndex : barIdx;
+          applyLoopRange({ startBar: anchor, endBar: barIdx });
+          return;
+        }
         state.selectedSlot = { section: 'main', barIndex: barIdx, beatIndex: 0 };
         if (engine.isPlaying()) {
           engine.play('main', barIdx);
@@ -501,6 +698,7 @@
 
   function renderChordStreams(visualPos) {
     if (!WorkspaceModes || !compiledTimeline) return;
+    syncLoopRangeDropdowns();
     const pos = visualPos || (engine.isPlaying()
       ? engine.getVisualPosition()
       : { playing: false, section: state.selectedSlot.section, barIndex: state.selectedSlot.barIndex, beatFloat: state.selectedSlot.beatIndex });
@@ -509,7 +707,8 @@
     const activeOpts = {
       activeSection: pos.playing ? pos.section : null,
       activeBarIndex: pos.playing ? pos.barIndex : -1,
-      activeBeatIndex: pos.playing ? beatInt : -1
+      activeBeatIndex: pos.playing ? beatInt : -1,
+      loopRange: state.loopRange
     };
 
     if (el['solo-chord-strip']) {
@@ -525,7 +724,12 @@
     }
 
     if (el['ear-chord-strip']) {
-      const earModel = WorkspaceModes.buildChordStreamModel(state, compiledTimeline, Object.assign({}, activeOpts, { masked: !state.earRevealed }));
+      const earModel = WorkspaceModes.buildChordStreamModel(state, compiledTimeline, {
+        activeSection: activeOpts.activeSection,
+        activeBarIndex: activeOpts.activeBarIndex,
+        activeBeatIndex: activeOpts.activeBeatIndex,
+        masked: !state.earRevealed
+      });
       el['ear-chord-strip'].innerHTML = renderStreamCardsMarkup(earModel, { masked: !state.earRevealed });
     }
 
@@ -738,7 +942,13 @@
   }
 
   function findNextChordAfter(sectionName, barIndex, beatIndex) {
-    const seq = getFlatBarSequence();
+    let seq = getFlatBarSequence();
+    if (state.loopRange && sectionName === 'main') {
+      const mainOnly = state.sections.main
+        .map((_, idx) => ({ section: 'main', barIndex: idx }))
+        .filter((item) => item.barIndex >= state.loopRange.startBar && item.barIndex <= state.loopRange.endBar);
+      if (mainOnly.length) seq = mainOnly;
+    }
     const startIdx = seq.findIndex((s) => s.section === sectionName && s.barIndex === barIndex);
     if (startIdx < 0) return null;
 
@@ -1266,10 +1476,13 @@
         const rendered = Fretboard.renderFretboardSVG(el['fretboard-container'], {
           chord,
           songKey: state.songKey,
-          scaleMode: state.scaleMode
+          scaleMode: state.scaleMode,
+          positionId: state.fretPosition,
+          cagedShape: state.cagedShape
         });
         if (rendered) {
-          el['fretboard-scale-caption'].textContent = `当前指板高亮：${rendered.scaleName}`;
+          const filterSuffix = rendered.filter && rendered.filter.active ? ` · 锁定 ${rendered.filter.label}` : '';
+          el['fretboard-scale-caption'].textContent = `当前指板高亮：${rendered.scaleName}${filterSuffix}`;
         }
       }
     }
@@ -1491,12 +1704,16 @@
     });
 
     // BPM Controls + Tap Tempo
-    const setBpm = (val) => {
+    const setBpm = (val, opts) => {
       const clamped = Math.max(40, Math.min(240, Math.round(Number(val) || 100)));
       state.bpm = clamped;
       el['bpm-input'].value = clamped;
       el['bpm-range'].value = clamped;
-      engine.updateArrangement(state);
+      if (opts && opts.lightOnly) {
+        engine.setBpm(clamped);
+      } else {
+        engine.updateArrangement(state);
+      }
       syncSpeedAndEarPanels();
     };
     el['bpm-input'].addEventListener('change', (e) => setBpm(e.target.value));
@@ -1694,6 +1911,148 @@
       });
     }
 
+    // A-B Loop Range Dropdowns & Clear Buttons (synced between Solo & Speed modes)
+    const bindABPair = (startEl, endEl, clearEl) => {
+      if (startEl) {
+        startEl.addEventListener('change', (e) => {
+          const val = e.target.value;
+          if (val === '') {
+            applyLoopRange(null);
+            return;
+          }
+          const s = Number(val);
+          const end = state.loopRange ? Math.max(s, state.loopRange.endBar) : s;
+          applyLoopRange({ startBar: s, endBar: end });
+        });
+      }
+      if (endEl) {
+        endEl.addEventListener('change', (e) => {
+          const val = e.target.value;
+          if (val === '') {
+            applyLoopRange(null);
+            return;
+          }
+          const end = Number(val);
+          const s = state.loopRange ? Math.min(state.loopRange.startBar, end) : end;
+          applyLoopRange({ startBar: s, endBar: end });
+        });
+      }
+      if (clearEl) {
+        clearEl.addEventListener('click', () => applyLoopRange(null));
+      }
+    };
+    bindABPair(el['solo-ab-start'], el['solo-ab-end'], el['btn-solo-ab-clear']);
+    bindABPair(el['speed-ab-start'], el['speed-ab-end'], el['btn-speed-ab-clear']);
+
+    // Fretboard Position Range & CAGED 5-Shape Lock (mutually exclusive)
+    if (el['fret-position-select']) {
+      el['fret-position-select'].addEventListener('change', (e) => {
+        state.fretPosition = e.target.value || 'all';
+        if (state.fretPosition !== 'all') state.cagedShape = 'off';
+        syncFretboardFilterUI();
+        lastVisualChordKey = '';
+        updateSoloStageDisplay(engine.isPlaying() ? engine.getVisualPosition() : null);
+      });
+    }
+    if (el['caged-shape-group']) {
+      el['caged-shape-group'].querySelectorAll('[data-caged]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextShape = btn.dataset.caged || 'off';
+          state.cagedShape = nextShape;
+          if (nextShape !== 'off') state.fretPosition = 'all';
+          syncFretboardFilterUI();
+          lastVisualChordKey = '';
+          updateSoloStageDisplay(engine.isPlaying() ? engine.getVisualPosition() : null);
+        });
+      });
+    }
+
+    // Automatic BPM Speed Trainer & Subdivision Controls
+    if (speedTrainer) {
+      if (el['speed-start-bpm']) {
+        el['speed-start-bpm'].addEventListener('change', (e) => {
+          const st = speedTrainer.configure({ startBpm: Number(e.target.value) });
+          syncSpeedTrainerUI();
+          if (st.enabled) setBpm(st.currentBpm, { lightOnly: true });
+        });
+      }
+      if (el['speed-target-bpm']) {
+        el['speed-target-bpm'].addEventListener('change', (e) => {
+          speedTrainer.configure({ targetBpm: Number(e.target.value) });
+          syncSpeedTrainerUI();
+        });
+      }
+      if (el['speed-step-bpm']) {
+        el['speed-step-bpm'].addEventListener('change', (e) => {
+          speedTrainer.configure({ stepBpm: Number(e.target.value) });
+          syncSpeedTrainerUI();
+        });
+      }
+      if (el['speed-loops-group']) {
+        el['speed-loops-group'].querySelectorAll('[data-loops-step]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            speedTrainer.configure({ loopsPerStep: Number(btn.dataset.loopsStep) });
+            syncSpeedTrainerUI();
+          });
+        });
+      }
+      if (el['speed-subdivision-group']) {
+        el['speed-subdivision-group'].querySelectorAll('[data-subdiv]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const sub = Number(btn.dataset.subdiv) || 1;
+            speedTrainer.configure({ subdivision: sub });
+            engine.setMetronomeSubdivision(sub);
+            // Auto-enable metronome when choosing eighth/triplet/sixteenth guide clicks
+            if (sub > 1 && el['btn-metronome'] && !el['btn-metronome'].classList.contains('active')) {
+              el['btn-metronome'].classList.add('active');
+              engine.setMetronome(true);
+            }
+            syncSpeedAndEarPanels();
+          });
+        });
+      }
+      if (el['btn-speed-start']) {
+        el['btn-speed-start'].addEventListener('click', () => {
+          const st = speedTrainer.getState();
+          if (st.enabled) {
+            speedTrainer.stop();
+            syncSpeedTrainerUI();
+            showToast('已结束自动递增训练');
+            return;
+          }
+          // Capture any edited start/target inputs right before starting
+          speedTrainer.configure({
+            startBpm: el['speed-start-bpm'] ? Number(el['speed-start-bpm'].value) : undefined,
+            targetBpm: el['speed-target-bpm'] ? Number(el['speed-target-bpm'].value) : undefined,
+            stepBpm: el['speed-step-bpm'] ? Number(el['speed-step-bpm'].value) : undefined
+          });
+          const next = speedTrainer.start();
+          setBpm(next.currentBpm, { lightOnly: true });
+          if (!engine.isPlaying()) {
+            engine.play();
+            updatePlayButtonUI();
+          }
+          syncSpeedTrainerUI();
+          showToast(`已启动自动提速：${next.startBpm} → ${next.targetBpm} BPM`);
+        });
+      }
+      if (el['btn-speed-pause']) {
+        el['btn-speed-pause'].addEventListener('click', () => {
+          const next = speedTrainer.togglePause();
+          syncSpeedTrainerUI();
+          showToast(next.paused ? `已暂停递增，锁定 ${next.currentBpm} BPM` : '已恢复自动递增');
+        });
+      }
+      if (el['btn-speed-reset']) {
+        el['btn-speed-reset'].addEventListener('click', () => {
+          const next = speedTrainer.resetToStart();
+          setBpm(next.currentBpm, { lightOnly: true });
+          syncSpeedTrainerUI();
+          showToast(`已重置回起始速度 ${next.startBpm} BPM`);
+        });
+      }
+    }
+
     // Ear Training Mode Controls
     if (el['btn-ear-play']) {
       el['btn-ear-play'].addEventListener('click', () => {
@@ -1799,12 +2158,24 @@
       });
     }
 
-    // Engine callbacks: activity LEDs + clean auto-stop sync + sample status
+    // Engine callbacks: activity LEDs + clean auto-stop sync + sample status + speed loop hook
     const ledTimers = {};
     engine.setCallbacks({
       onStateChange: () => updatePlayButtonUI(),
       onStop: () => updatePlayButtonUI(),
       onSampleStatusChange: (status) => updateSampleBadge(status),
+      onMainLoopCycle: () => {
+        if (!speedTrainer) return;
+        const res = speedTrainer.onLoopCompleted();
+        if (res.changedBpm) {
+          setBpm(res.bpm, { lightOnly: true });
+          showToast(res.justReachedTarget
+            ? `恭喜达到目标速度 ${res.bpm} BPM！`
+            : `自动提速至 ${res.bpm} BPM`);
+        } else {
+          syncSpeedTrainerUI();
+        }
+      },
       onActivity: (inst) => {
         const led = document.getElementById(`led-${inst}`);
         if (!led) return;
@@ -1821,6 +2192,9 @@
     loadPreset('rock-am');
     renderPalette();
     syncMixerUIFromEngine();
+    syncLoopRangeDropdowns();
+    syncFretboardFilterUI();
+    syncSpeedTrainerUI();
     setWorkspaceMode(state.workspaceMode);
     engine.preloadSamples();
   }

@@ -1801,12 +1801,71 @@ button {
   text-shadow: none;
 }
 
+/* Phase 2: A-B Loop Bar & Fretboard Filters */
+.select-xs {
+  height: 28px;
+  padding: 0 7px;
+  font-size: 12px;
+}
+
+.ab-loop-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 3px 8px;
+}
+
+.ab-arrow {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.stream-bar-card.in-loop-range {
+  border-color: rgba(62, 168, 156, 0.65);
+  box-shadow: inset 0 3px 0 var(--teal);
+}
+
+.stream-bar-card.in-loop-range.is-active {
+  border-color: var(--amber);
+  box-shadow: inset 0 3px 0 var(--amber);
+}
+
+.stream-bar-card.outside-loop-range {
+  opacity: 0.38;
+}
+
+.stream-bar-meta-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.stream-loop-tag {
+  font-size: 10px;
+  font-weight: 700;
+  color: #8FE0D6;
+  background: var(--teal-dim);
+  padding: 0 5px;
+  border-radius: 3px;
+  line-height: 1.4;
+}
+
+.fretboard-filter-bar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 /* Speed Drill Dashboard */
 .speed-dashboard-card {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: minmax(220px, 280px) 1fr;
   align-items: center;
-  gap: 24px 36px;
+  gap: 24px 32px;
   padding: 20px 24px;
 }
 
@@ -1827,6 +1886,26 @@ button {
   letter-spacing: -0.03em;
 }
 
+.speed-progress-track {
+  width: 100%;
+  max-width: 240px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+
+.speed-progress-fill {
+  height: 100%;
+  background: var(--amber);
+  transition: width 0.2s ease;
+}
+
+.speed-progress-fill.is-complete {
+  background: var(--teal);
+}
+
 .speed-delta-row {
   display: flex;
   flex-wrap: wrap;
@@ -1834,19 +1913,27 @@ button {
   gap: 6px;
 }
 
-.speed-summary-col {
+.speed-controls-col {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 14px;
   padding-left: 24px;
   border-left: 1px solid var(--border-subtle);
 }
 
-.speed-summary-text {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--text-primary);
+.speed-config-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+}
+
+.speed-subdiv-row,
+.speed-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
 @media (max-width: 1020px) {
@@ -1863,7 +1950,7 @@ button {
     grid-template-columns: 1fr;
     gap: 18px;
   }
-  .speed-summary-col {
+  .speed-controls-col {
     padding-left: 0;
     padding-top: 14px;
     border-left: none;

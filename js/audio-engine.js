@@ -573,18 +573,20 @@
     }
   }
 
-  function triggerMetronomeClick(ctx, buses, whenSec, isDownbeat) {
+  function triggerMetronomeClick(ctx, buses, whenSec, tier) {
+    const isDownbeat = tier === 'downbeat' || tier === true;
+    const isSub = tier === 'sub';
     const osc = ctx.createOscillator();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(isDownbeat ? 1120 : 820, whenSec);
+    osc.frequency.setValueAtTime(isDownbeat ? 1160 : (isSub ? 620 : 840), whenSec);
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.0001, whenSec);
-    env.gain.linearRampToValueAtTime(isDownbeat ? 0.34 : 0.2, whenSec + 0.002);
-    env.gain.exponentialRampToValueAtTime(0.0001, whenSec + 0.04);
+    env.gain.linearRampToValueAtTime(isDownbeat ? 0.36 : (isSub ? 0.11 : 0.22), whenSec + 0.002);
+    env.gain.exponentialRampToValueAtTime(0.0001, whenSec + (isDownbeat ? 0.042 : (isSub ? 0.024 : 0.038)));
     osc.connect(env);
     env.connect(buses.clickGain);
     osc.start(whenSec);
-    osc.stop(whenSec + 0.045);
+    osc.stop(whenSec + 0.05);
   }
 
   // --- SAMPLED VOICE LAYER (FluidR3_GM MP3s with Pitch Interpolation) ---
@@ -825,7 +827,10 @@
     };
 
     let metronomeEnabled = false;
+    let metronomeSubdivision = 1; // 1 (quarter), 2 (eighth), 3 (triplet), 4 (sixteenth)
     let loopMode = 'loopMain'; // 'loopMain' | 'loopAll' | 'once'
+    let loopRange = null;      // null | { startBar, endBar } (0-indexed on main)
+    let pendingLoopWrap = false;
     let outroArmed = false;
 
     let isPlaying = false;
@@ -850,7 +855,8 @@
       onStateChange: null,
       onActivity: null,
       onStop: null,
-      onSampleStatusChange: null
+      onSampleStatusChange: null,
+      onMainLoopCycle: null
     };
 
     function notifySampleStatus() {
@@ -1039,6 +1045,42 @@
       metronomeEnabled = !!enabled;
     }
 
+    function setMetronomeSubdivision(sub) {
+      const n = Number(sub);
+      metronomeSubdivision = [1, 2, 3, 4].includes(n) ? n : 1;
+    }
+
+    function getMetronomeSubdivision() {
+      return metronomeSubdivision;
+    }
+
+    function setBpm(nextBpm) {
+      const clamped = Math.max(40, Math.min(240, Math.round(Number(nextBpm) || 100)));
+      if (stateRef) stateRef.bpm = clamped;
+      return clamped;
+    }
+
+    function getLoopRange() {
+      return loopRange ? { startBar: loopRange.startBar, endBar: loopRange.endBar } : null;
+    }
+
+    function setLoopRange(range) {
+      const maxBars = (timeline && timeline.sections.main.length)
+        || (stateRef && stateRef.sections && stateRef.sections.main && stateRef.sections.main.length)
+        || 16;
+      loopRange = normalizeLoopRange(range, maxBars);
+      if (loopRange) {
+        outroArmed = false;
+        if (isPlaying && (currentSection !== 'main' || currentBarIndex < loopRange.startBar || currentBarIndex > loopRange.endBar)) {
+          currentSection = 'main';
+          currentBarIndex = loopRange.startBar;
+          pendingLoopWrap = false;
+        }
+      }
+      if (callbacks.onStateChange) callbacks.onStateChange();
+      return getLoopRange();
+    }
+
     function setLoopMode(mode) {
       loopMode = mode;
       if (mode !== 'loopMain') outroArmed = false;
@@ -1054,6 +1096,9 @@
     function updateArrangement(newState) {
       stateRef = newState;
       timeline = Patterns.generateTimelineEvents(newState);
+      if (loopRange) {
+        loopRange = normalizeLoopRange(loopRange, timeline.sections.main.length);
+      }
       // Clamp cursor safely if bar count shrank while playing
       if (isPlaying) {
         const secArr = timeline.sections[currentSection] || [];
@@ -1067,6 +1112,25 @@
     }
 
     function advanceCursor() {
+      if (loopRange) {
+        const mainBars = timeline.sections.main || [];
+        if (!mainBars.length) return false;
+        const effStart = Math.min(mainBars.length - 1, loopRange.startBar);
+        const effEnd = Math.min(mainBars.length - 1, loopRange.endBar);
+        if (currentSection !== 'main') {
+          currentSection = 'main';
+          currentBarIndex = effStart;
+          return true;
+        }
+        currentBarIndex++;
+        if (currentBarIndex <= effEnd) {
+          return true;
+        }
+        currentBarIndex = effStart;
+        pendingLoopWrap = true;
+        return true;
+      }
+
       const hasIntro = stateRef.introEnabled && timeline.sections.intro.length > 0;
       const hasOutro = stateRef.outroEnabled && timeline.sections.outro.length > 0;
       const secArr = timeline.sections[currentSection] || [];
@@ -1093,6 +1157,7 @@
           }
           currentSection = 'main';
           currentBarIndex = 0;
+          pendingLoopWrap = true;
           return true;
         }
         if (hasOutro) {
@@ -1103,6 +1168,7 @@
         if (loopMode === 'loopAll') {
           currentSection = hasIntro ? 'intro' : 'main';
           currentBarIndex = 0;
+          pendingLoopWrap = true;
           return true;
         }
         return false; // 'once' completed
@@ -1112,6 +1178,7 @@
         if (loopMode === 'loopAll') {
           currentSection = hasIntro ? 'intro' : 'main';
           currentBarIndex = 0;
+          pendingLoopWrap = true;
           return true;
         }
         return false; // Stopped cleanly after Outro
@@ -1163,8 +1230,13 @@
       }
 
       if (metronomeEnabled) {
+        const sub = metronomeSubdivision || 1;
         for (let b = 0; b < beatsPerBar; b++) {
-          triggerMetronomeClick(audioCtx, buses, barStartSec + b * secPerBeat, b === 0);
+          for (let s = 0; s < sub; s++) {
+            const clickSec = barStartSec + (b + s / sub) * secPerBeat;
+            const tier = s === 0 ? (b === 0 ? 'downbeat' : 'beat') : 'sub';
+            triggerMetronomeClick(audioCtx, buses, clickSec, tier);
+          }
         }
       }
 
@@ -1189,6 +1261,17 @@
         const key = `${currentSection}:${currentBarIndex}:${nextBarStartTime.toFixed(4)}`;
         if (key === lastScheduledBarKey) break;
         lastScheduledBarKey = key;
+
+        if (pendingLoopWrap) {
+          pendingLoopWrap = false;
+          if (callbacks.onMainLoopCycle) {
+            callbacks.onMainLoopCycle({
+              section: currentSection,
+              barIndex: currentBarIndex,
+              whenSec: nextBarStartTime
+            });
+          }
+        }
 
         const barDurSec = scheduleBar(currentSection, currentBarIndex, nextBarStartTime);
         if (barDurSec <= 0) {
@@ -1220,11 +1303,15 @@
       stop(true);
       isPlaying = true;
       outroArmed = false;
+      pendingLoopWrap = false;
 
       const hasIntro = stateRef.introEnabled && timeline.sections.intro.length > 0;
       if (startSection && timeline.sections[startSection] && timeline.sections[startSection].length) {
         currentSection = startSection;
         currentBarIndex = Math.max(0, Math.min(startBarIndex || 0, timeline.sections[startSection].length - 1));
+      } else if (loopRange && timeline.sections.main.length) {
+        currentSection = 'main';
+        currentBarIndex = Math.min(timeline.sections.main.length - 1, loopRange.startBar);
       } else {
         currentSection = hasIntro ? 'intro' : 'main';
         currentBarIndex = 0;
@@ -1244,6 +1331,7 @@
     function stop(silent) {
       isPlaying = false;
       outroArmed = false;
+      pendingLoopWrap = false;
       if (timerId) {
         clearInterval(timerId);
         timerId = null;
@@ -1426,7 +1514,12 @@
       armOutro,
       isOutroArmed: () => outroArmed,
       setLoopMode,
+      setLoopRange,
+      getLoopRange,
       setMetronome,
+      setMetronomeSubdivision,
+      getMetronomeSubdivision,
+      setBpm,
       setMixerChannel,
       getMixerState,
       setSoundMode,
@@ -1442,8 +1535,20 @@
     };
   }
 
+  function normalizeLoopRange(range, mainBarCount) {
+    const count = Math.floor(Number(mainBarCount) || 0);
+    if (!range || count <= 0) return null;
+    const rawStart = Number(range.startBar);
+    const rawEnd = Number(range.endBar);
+    if (!Number.isFinite(rawStart) || !Number.isFinite(rawEnd)) return null;
+    const a = Math.max(0, Math.min(count - 1, Math.floor(rawStart)));
+    const b = Math.max(0, Math.min(count - 1, Math.floor(rawEnd)));
+    return { startBar: Math.min(a, b), endBar: Math.max(a, b) };
+  }
+
   const AudioEngineAPI = {
     createEngine,
+    normalizeLoopRange,
     findNearestPitchedSample,
     getGuitarStringBuffer,
     createMixerGraph

@@ -114,6 +114,12 @@
     const timelineMain = (compiledTimeline && compiledTimeline.sections && compiledTimeline.sections.main) || null;
     const rawMain = (state && state.sections && state.sections.main) || [];
     const barsSource = timelineMain || rawMain;
+    const lr = options.loopRange && typeof options.loopRange.startBar === 'number' && typeof options.loopRange.endBar === 'number'
+      ? {
+          startBar: Math.min(options.loopRange.startBar, options.loopRange.endBar),
+          endBar: Math.max(options.loopRange.startBar, options.loopRange.endBar)
+        }
+      : null;
 
     return barsSource.map((barEntry, barIndex) => {
       let segments;
@@ -145,7 +151,11 @@
         displayText: options.masked ? '?' : unmaskedText,
         unmaskedText,
         isActiveBar,
-        activeBeatIndex: isActiveBar ? (typeof options.activeBeatIndex === 'number' ? options.activeBeatIndex : 0) : -1
+        activeBeatIndex: isActiveBar ? (typeof options.activeBeatIndex === 'number' ? options.activeBeatIndex : 0) : -1,
+        inLoopRange: Boolean(lr && barIndex >= lr.startBar && barIndex <= lr.endBar),
+        isLoopStart: Boolean(lr && barIndex === lr.startBar),
+        isLoopEnd: Boolean(lr && barIndex === lr.endBar),
+        outsideLoopRange: Boolean(lr && (barIndex < lr.startBar || barIndex > lr.endBar))
       };
     });
   }
