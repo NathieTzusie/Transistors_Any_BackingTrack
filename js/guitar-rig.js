@@ -925,48 +925,60 @@
       if (!navigator || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
         throw new Error('当前浏览器环境不支持声卡 / 麦克风输入（需 HTTPS 或 localhost）');
       }
-      await ensureInitialized();
-      disconnectLiveInput();
+
+      // Synchronously unlock AudioContext & set audioSession in the click gesture (NO await before getUserMedia!)
       try {
         if (typeof navigator !== 'undefined' && navigator.audioSession) {
           navigator.audioSession.type = 'play-and-record';
         }
       } catch (_) {}
+      try { getContextFn(); } catch (_) {}
+      disconnectLiveInput();
 
       const c = cfg || {};
+      const ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+      const isAppleMobile = /iPad|iPhone|iPod/i.test(ua) || (/Macintosh/i.test(ua) && Number(navigator.maxTouchPoints || 0) > 1);
       const targetSr = (ctx && ctx.sampleRate) ? ctx.sampleRate : 48000;
-      const baseConstraints = {
-        channelCount: { ideal: 2 },
-        sampleRate: { ideal: targetSr },
-        latency: { ideal: 0.003 },
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
-        googEchoCancellation: false,
-        googNoiseSuppression: false,
-        googAutoGainControl: false,
-        googHighpassFilter: false
-      };
-
-      let stream;
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: c.deviceId ? Object.assign({}, baseConstraints, { deviceId: { exact: c.deviceId } }) : baseConstraints
-        });
-      } catch (err) {
-        if (err && (err.name === 'OverconstrainedError' || err.name === 'TypeError')) {
-          const minimalConstraints = {
+      const baseConstraints = isAppleMobile
+        ? {
             echoCancellation: false,
             noiseSuppression: false,
             autoGainControl: false
+          }
+        : {
+            channelCount: { ideal: 2 },
+            sampleRate: { ideal: targetSr },
+            latency: { ideal: 0.003 },
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+            googEchoCancellation: false,
+            googNoiseSuppression: false,
+            googAutoGainControl: false,
+            googHighpassFilter: false
           };
+
+      let stream;
+      try {
+        // Call getUserMedia synchronously on the first tick of the click handler
+        const audioReq = c.deviceId
+          ? Object.assign({}, baseConstraints, { deviceId: isAppleMobile ? { ideal: c.deviceId } : { exact: c.deviceId } })
+          : baseConstraints;
+        stream = await navigator.mediaDevices.getUserMedia({ audio: audioReq });
+      } catch (err) {
+        if (err && (err.name === 'OverconstrainedError' || err.name === 'TypeError')) {
           stream = await navigator.mediaDevices.getUserMedia({
-            audio: c.deviceId ? Object.assign({}, minimalConstraints, { deviceId: { ideal: c.deviceId } }) : minimalConstraints
+            audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
           });
+        } else if (err && err.name === 'NotAllowedError') {
+          throw new Error('浏览器未允许声卡/麦克风访问：请检查 iPad 设置→浏览器→麦克风权限，或改用原生 Safari 打开 HTTPS 页面');
         } else {
           throw err;
         }
       }
+
+      // Now safe to await NAM WASM & Cab IR initialization after permission is granted
+      await ensureInitialized();
 
       liveInputStream = stream;
       liveInputSource = ctx.createMediaStreamSource(stream);
@@ -980,7 +992,7 @@
       liveInputSplitter.connect(liveInputGain, liveChannelIndex, 0);
       liveInputGain.connect(dryInputBus);
 
-      if (ctx.state === 'suspended') await ctx.resume();
+      if (ctx.state !== 'running') await ctx.resume();
       notifyStatus();
       return {
         channelCount: chCount,
