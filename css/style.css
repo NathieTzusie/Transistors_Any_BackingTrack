@@ -2031,30 +2031,123 @@ button {
 }
 
 .rig-tone-cluster {
-  display: inline-flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(8, minmax(58px, 1fr));
   align-items: center;
-  gap: 10px;
+  gap: 6px 8px;
   background: var(--bg-inset);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  padding: 5px 10px;
+  border-radius: var(--radius-md);
+  padding: 8px 10px;
+  flex: 1 1 480px;
 }
 
-.rig-knob {
-  display: inline-flex;
+.rotary-knob {
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  color: var(--text-muted);
-  font-weight: 600;
-  white-space: nowrap;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px 2px;
+  border-radius: var(--radius-sm);
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  outline: none;
+  transition: background-color 0.12s ease;
 }
 
-.rig-slider-xs {
-  width: 58px;
-  accent-color: var(--amber);
-  cursor: pointer;
+.rotary-knob:hover,
+.rotary-knob:focus-visible {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.rotary-knob:focus-visible {
+  box-shadow: 0 0 0 1.5px var(--amber);
+}
+
+.rotary-knob.is-dragging {
+  background: rgba(229, 154, 59, 0.1);
+}
+
+.rotary-knob-svg {
+  width: 50px;
+  height: 50px;
+  display: block;
+  overflow: visible;
+}
+
+.knob-tick {
+  stroke: rgba(255, 255, 255, 0.24);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+}
+
+.knob-tick.is-major {
+  stroke: rgba(255, 255, 255, 0.44);
+  stroke-width: 1.5;
+}
+
+.knob-track-arc {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.12);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+
+.knob-value-arc {
+  fill: none;
+  stroke: var(--amber);
+  stroke-width: 2.8;
+  stroke-linecap: round;
+}
+
+.knob-cap {
+  fill: #242830;
+  stroke: rgba(255, 255, 255, 0.22);
+  stroke-width: 1.2;
+}
+
+.rotary-knob.is-dragging .knob-cap {
+  stroke: var(--amber);
+  fill: #2A2F38;
+}
+
+.knob-pointer {
+  stroke: var(--amber);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+
+.rotary-knob-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  line-height: 1.1;
+}
+
+.rotary-knob-val {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+  line-height: 1.15;
+}
+
+.rotary-knob.is-dragging .rotary-knob-val {
+  color: #F4C47C;
+}
+
+@media (max-width: 720px) {
+  .rig-tone-cluster {
+    grid-template-columns: repeat(4, minmax(60px, 1fr));
+    gap: 8px 6px;
+    padding: 10px 8px;
+  }
+  .rotary-knob-svg {
+    width: 54px;
+    height: 54px;
+  }
 }
 
 /* Phase 4: Create header actions & interactive Ear Training quiz */

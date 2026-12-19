@@ -3403,21 +3403,183 @@
     }
 
     // Tone & FX Sliders
-    const bindRigSlider = (id, key, scale) => {
-      if (!el[id]) return;
-      el[id].addEventListener('input', (e) => {
-        const val = Number(e.target.value) * (scale || 1);
-        rig.setParams({ [key]: val });
+    // Tactile SVG Rotary Knobs (touch/mouse drag up-down/left-right, wheel, keyboard, double-tap reset)
+    const knobPolarToXY = (cx, cy, r, deg) => {
+      const rad = ((deg - 90) * Math.PI) / 180;
+      return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+    };
+
+    const knobArcPath = (cx, cy, r, startDeg, endDeg) => {
+      const span = endDeg - startDeg;
+      if (Math.abs(span) < 0.5) return '';
+      const s = knobPolarToXY(cx, cy, r, startDeg);
+      const e = knobPolarToXY(cx, cy, r, endDeg);
+      const largeArc = Math.abs(span) > 180 ? 1 : 0;
+      const sweep = span >= 0 ? 1 : 0;
+      return `M ${s.x.toFixed(2)} ${s.y.toFixed(2)} A ${r} ${r} 0 ${largeArc} ${sweep} ${e.x.toFixed(2)} ${e.y.toFixed(2)}`;
+    };
+
+    const bindRigKnob = (id, key, scale) => {
+      const node = el[id];
+      if (!node) return;
+
+      const min = Number(node.dataset.min);
+      const max = Number(node.dataset.max);
+      const defVal = Number(node.dataset.default);
+      const unit = node.dataset.unit || '';
+      const label = node.dataset.label || id;
+      const isBipolar = node.dataset.bipolar === '1';
+      let currentVal = Number(node.dataset.value);
+
+      const ticksMarkup = [];
+      for (let i = 0; i <= 10; i++) {
+        const deg = -135 + i * 27;
+        const isMajor = i === 0 || i === 5 || i === 10;
+        const outer = knobPolarToXY(28, 28, 25.2, deg);
+        const inner = knobPolarToXY(28, 28, isMajor ? 21.4 : 22.6, deg);
+        ticksMarkup.push(
+          `<line class="knob-tick${isMajor ? ' is-major' : ''}" x1="${inner.x.toFixed(1)}" y1="${inner.y.toFixed(1)}" x2="${outer.x.toFixed(1)}" y2="${outer.y.toFixed(1)}"/>`
+        );
+      }
+
+      const bgArc = knobArcPath(28, 28, 18.6, -135, 135);
+      node.innerHTML =
+        `<svg class="rotary-knob-svg" viewBox="0 0 56 56" aria-hidden="true">` +
+          ticksMarkup.join('') +
+          `<path class="knob-track-arc" d="${bgArc}"/>` +
+          `<path class="knob-value-arc" d=""/>` +
+          `<circle class="knob-cap" cx="28" cy="28" r="14.2"/>` +
+          `<g class="knob-rotor" transform="rotate(0 28 28)">` +
+            `<line class="knob-pointer" x1="28" y1="26" x2="28" y2="16.5"/>` +
+          `</g>` +
+        `</svg>` +
+        `<span class="rotary-knob-label">${escapeHtml(label)}</span>` +
+        `<span class="rotary-knob-val"></span>`;
+
+      const arcEl = node.querySelector('.knob-value-arc');
+      const rotorEl = node.querySelector('.knob-rotor');
+      const valEl = node.querySelector('.rotary-knob-val');
+
+      const formatVal = (v) => {
+        if (unit === 'dB') {
+          if (isBipolar && v > 0) return `+${v}dB`;
+          return `${v}dB`;
+        }
+        return `${v}${unit}`;
+      };
+
+      const renderKnobVisual = (v) => {
+        const norm = (v - min) / Math.max(1, max - min);
+        const deg = -135 + norm * 270;
+        if (rotorEl) rotorEl.setAttribute('transform', `rotate(${deg.toFixed(1)} 28 28)`);
+        if (arcEl) {
+          const originDeg = isBipolar
+            ? (-135 + ((0 - min) / Math.max(1, max - min)) * 270)
+            : -135;
+          arcEl.setAttribute('d', knobArcPath(28, 28, 18.6, originDeg, deg));
+        }
+        if (valEl) valEl.textContent = formatVal(v);
+        node.dataset.value = String(v);
+        node.setAttribute('aria-valuenow', String(v));
+        node.setAttribute('aria-valuetext', formatVal(v));
+      };
+
+      const setKnobValue = (nextRaw, emitToRig) => {
+        const clamped = Math.max(min, Math.min(max, Math.round(Number(nextRaw))));
+        if (clamped === currentVal && emitToRig) return;
+        currentVal = clamped;
+        renderKnobVisual(currentVal);
+        if (emitToRig) {
+          rig.setParams({ [key]: currentVal * (scale || 1) });
+        }
+      };
+
+      renderKnobVisual(currentVal);
+
+      let dragging = false;
+      let startY = 0;
+      let startX = 0;
+      let startVal = currentVal;
+      let lastTapTime = 0;
+
+      node.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        e.preventDefault();
+        const now = Date.now();
+        if (now - lastTapTime < 280) {
+          lastTapTime = 0;
+          setKnobValue(defVal, true);
+          return;
+        }
+        lastTapTime = now;
+        dragging = true;
+        startY = e.clientY;
+        startX = e.clientX;
+        startVal = currentVal;
+        node.classList.add('is-dragging');
+        if (typeof node.setPointerCapture === 'function') {
+          try { node.setPointerCapture(e.pointerId); } catch (_) {}
+        }
+      });
+
+      node.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        e.preventDefault();
+        const deltaPx = (startY - e.clientY) + (e.clientX - startX) * 0.45;
+        const nextVal = startVal + (deltaPx / 130) * (max - min);
+        setKnobValue(nextVal, true);
+      });
+
+      const stopDrag = (e) => {
+        if (!dragging) return;
+        dragging = false;
+        node.classList.remove('is-dragging');
+        if (e && typeof node.releasePointerCapture === 'function') {
+          try { node.releasePointerCapture(e.pointerId); } catch (_) {}
+        }
+      };
+      node.addEventListener('pointerup', stopDrag);
+      node.addEventListener('pointercancel', stopDrag);
+
+      node.addEventListener('dblclick', (e) => {
+        e.preventDefault();
+        setKnobValue(defVal, true);
+      });
+
+      node.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const dir = e.deltaY < 0 ? 1 : -1;
+        setKnobValue(currentVal + dir, true);
+      }, { passive: false });
+
+      node.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowUp' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          setKnobValue(currentVal + 1, true);
+        } else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setKnobValue(currentVal - 1, true);
+        } else if (e.key === 'Home') {
+          e.preventDefault();
+          setKnobValue(min, true);
+        } else if (e.key === 'End') {
+          e.preventDefault();
+          setKnobValue(max, true);
+        } else if (e.key === '0' || e.key === 'Backspace') {
+          e.preventDefault();
+          setKnobValue(defVal, true);
+        }
       });
     };
-    bindRigSlider('rig-drive', 'driveDb', 1);
-    bindRigSlider('rig-gate', 'gateThresholdDb', 1);
-    bindRigSlider('rig-eq-bass', 'bassDb', 1);
-    bindRigSlider('rig-eq-mid', 'midDb', 1);
-    bindRigSlider('rig-eq-treble', 'trebleDb', 1);
-    bindRigSlider('rig-delay', 'delayMix', 0.01);
-    bindRigSlider('rig-reverb', 'reverbMix', 0.01);
-    bindRigSlider('rig-level', 'masterLevel', 0.01);
+
+    bindRigKnob('rig-drive', 'driveDb', 1);
+    bindRigKnob('rig-gate', 'gateThresholdDb', 1);
+    bindRigKnob('rig-eq-bass', 'bassDb', 1);
+    bindRigKnob('rig-eq-mid', 'midDb', 1);
+    bindRigKnob('rig-eq-treble', 'trebleDb', 1);
+    bindRigKnob('rig-delay', 'delayMix', 0.01);
+    bindRigKnob('rig-reverb', 'reverbMix', 0.01);
+    bindRigKnob('rig-level', 'masterLevel', 0.01);
 
     // Demo DI, Synchronized Recording, Re-amp & Export WAV
     if (el['btn-rig-demo-di']) {
