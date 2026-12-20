@@ -52,7 +52,15 @@
 
   const TAP_WORKLET_CODE = `
     class TakeTapProcessor extends AudioWorkletProcessor {
+      constructor() {
+        super();
+        this._stopped = false;
+        this.port.onmessage = (ev) => {
+          if (ev.data === 'stop') this._stopped = true;
+        };
+      }
       process(inputs) {
+        if (this._stopped) return false;
         const diIn = inputs[0];
         const bkIn = inputs[1];
         const wtIn = inputs[2];
@@ -117,9 +125,31 @@
       return buf;
     }
 
+    function teardownTapNodes() {
+      if (tapNode) {
+        try {
+          if (tapNode.port) {
+            tapNode.port.onmessage = null;
+            tapNode.port.postMessage('stop');
+          }
+        } catch (_) {}
+        try { if (tapNode.onaudioprocess) tapNode.onaudioprocess = null; } catch (_) {}
+        try { rig.getDryTapNode() && rig.getDryTapNode().disconnect(tapNode); } catch (_) {}
+        try { engine.getMasterNode() && engine.getMasterNode().disconnect(tapNode); } catch (_) {}
+        try { rig.getWetOutputNode() && rig.getWetOutputNode().disconnect(tapNode); } catch (_) {}
+        try { tapNode.disconnect(); } catch (_) {}
+        tapNode = null;
+      }
+      if (tapZeroGain) {
+        try { tapZeroGain.disconnect(); } catch (_) {}
+        tapZeroGain = null;
+      }
+    }
+
     async function startTake(state) {
       if (status === 'recording') return getInfo();
       stopReamp();
+      teardownTapNodes();
 
       const ctx = engine.getContext();
       await rig.ensureInitialized();
@@ -129,6 +159,7 @@
       const masterTap = engine.getMasterNode();
       const wetTap = rig.getWetOutputNode();
 
+      // Always start a fresh take buffer (never append onto previous take)
       recChunks = { di: [], bkL: [], bkR: [], wtL: [], wtR: [] };
       const hasWorklet = await ensureTapProcessor(ctx);
 
@@ -142,13 +173,14 @@
           numberOfOutputs: 1,
           outputChannelCount: [1]
         });
+        const activeChunks = recChunks;
         tapNode.port.onmessage = (ev) => {
-          if (status !== 'recording' || !recChunks || !ev.data) return;
-          recChunks.di.push(ev.data.di);
-          recChunks.bkL.push(ev.data.bkL);
-          recChunks.bkR.push(ev.data.bkR);
-          recChunks.wtL.push(ev.data.wtL);
-          recChunks.wtR.push(ev.data.wtR);
+          if (status !== 'recording' || recChunks !== activeChunks || !ev.data) return;
+          activeChunks.di.push(ev.data.di);
+          activeChunks.bkL.push(ev.data.bkL);
+          activeChunks.bkR.push(ev.data.bkR);
+          activeChunks.wtL.push(ev.data.wtL);
+          activeChunks.wtR.push(ev.data.wtR);
         };
         if (dryTap) dryTap.connect(tapNode, 0, 0);
         if (masterTap) masterTap.connect(tapNode, 0, 1);
@@ -157,9 +189,10 @@
       } else {
         // Fallback: mono ScriptProcessor capturing Dry DI via mixer
         const sp = ctx.createScriptProcessor(2048, 1, 1);
+        const activeChunks = recChunks;
         sp.onaudioprocess = (ev) => {
-          if (status !== 'recording' || !recChunks) return;
-          recChunks.di.push(ev.inputBuffer.getChannelData(0).slice());
+          if (status !== 'recording' || recChunks !== activeChunks) return;
+          activeChunks.di.push(ev.inputBuffer.getChannelData(0).slice());
         };
         if (dryTap) dryTap.connect(sp);
         sp.connect(tapZeroGain);
@@ -169,9 +202,11 @@
       status = 'recording';
       recStartTime = ctx.currentTime;
 
-      if (!engine.isPlaying()) {
-        engine.play();
+      // Always restart backing track cleanly from the start for a new Take
+      if (engine.isPlaying()) {
+        engine.stop();
       }
+      engine.play();
       // If no live USB interface is attached, inject a key-matched Demo DI phrase into dry bus
       if (!rig.isInputConnected()) {
         const demoBuf = rig.createDemoDiAudioBuffer(state && state.songKey, state && state.bpm);
@@ -186,28 +221,18 @@
       const ctx = engine.getContext();
       status = 'idle';
       rig.stopDemoInjection();
-
-      if (tapNode) {
-        try { rig.getDryTapNode() && rig.getDryTapNode().disconnect(tapNode); } catch (_) {}
-        try { engine.getMasterNode() && engine.getMasterNode().disconnect(tapNode); } catch (_) {}
-        try { rig.getWetOutputNode() && rig.getWetOutputNode().disconnect(tapNode); } catch (_) {}
-        try { tapNode.disconnect(); } catch (_) {}
-        tapNode = null;
-      }
-      if (tapZeroGain) {
-        try { tapZeroGain.disconnect(); } catch (_) {}
-        tapZeroGain = null;
-      }
+      teardownTapNodes();
       if (engine.isPlaying()) {
         engine.stop();
       }
 
       const sr = ctx.sampleRate;
-      const diChannel = concatFloat32Chunks(recChunks.di);
-      const backingL = concatFloat32Chunks(recChunks.bkL);
-      const backingR = concatFloat32Chunks(recChunks.bkR);
-      const wetL = concatFloat32Chunks(recChunks.wtL);
-      const wetR = concatFloat32Chunks(recChunks.wtR);
+      const chunks = recChunks || { di: [], bkL: [], bkR: [], wtL: [], wtR: [] };
+      const diChannel = concatFloat32Chunks(chunks.di);
+      const backingL = concatFloat32Chunks(chunks.bkL);
+      const backingR = concatFloat32Chunks(chunks.bkR);
+      const wetL = concatFloat32Chunks(chunks.wtL);
+      const wetR = concatFloat32Chunks(chunks.wtR);
       const durationSec = diChannel.length > 0 ? (diChannel.length / sr) : Math.max(0.1, ctx.currentTime - recStartTime);
 
       lastTake = {
@@ -224,6 +249,22 @@
       };
       recChunks = null;
       return lastTake;
+    }
+
+    function clearTake() {
+      const wasRecording = status === 'recording';
+      stopReamp();
+      if (wasRecording) {
+        status = 'idle';
+        rig.stopDemoInjection();
+        teardownTapNodes();
+        if (engine.isPlaying()) {
+          engine.stop();
+        }
+      }
+      recChunks = null;
+      lastTake = null;
+      return getInfo();
     }
 
     async function loadDemoTake(state, onEnded) {
@@ -379,6 +420,7 @@
     return {
       startTake,
       stopTake,
+      clearTake,
       loadDemoTake,
       playReamp,
       stopReamp,

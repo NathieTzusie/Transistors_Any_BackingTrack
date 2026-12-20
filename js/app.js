@@ -59,6 +59,7 @@
     : null;
   const rig = GuitarRig ? GuitarRig.createRig(() => engine.getContext()) : null;
   const recorder = (Recorder && rig) ? Recorder.createRecorder(engine, rig) : null;
+  let syncTakeUIRef = null;
   const earSession = EarTrainer ? EarTrainer.createSession() : null;
   let earSingleBarLoopOwned = false;
   let rigMeterTimerId = null;
@@ -76,7 +77,7 @@
       'fret-position-select', 'caged-shape-group',
       'solo-rig-panel', 'rig-engine-badge', 'btn-rig-input', 'rig-device-select', 'rig-channel-select',
       'rig-meter-fill', 'rig-clip-led', 'rig-monitor-mode',
-      'btn-rig-demo-di', 'btn-rig-record', 'btn-rig-reamp', 'rig-take-badge', 'btn-rig-export',
+      'btn-rig-demo-di', 'btn-rig-record', 'btn-rig-reamp', 'rig-take-badge', 'btn-rig-clear-take', 'btn-rig-export',
       'rig-amp-select', 'btn-rig-load-nam', 'rig-nam-file',
       'rig-cab-select', 'btn-rig-load-ir', 'rig-ir-file',
       'rig-drive', 'rig-gate', 'rig-eq-bass', 'rig-eq-mid', 'rig-eq-treble', 'rig-delay', 'rig-reverb', 'rig-level',
@@ -3258,7 +3259,14 @@
     const ledTimers = {};
     engine.setCallbacks({
       onStateChange: () => updatePlayButtonUI(),
-      onStop: () => updatePlayButtonUI(),
+      onStop: () => {
+        if (recorder && recorder.getInfo().status === 'recording') {
+          const take = recorder.stopTake();
+          if (typeof syncTakeUIRef === 'function') syncTakeUIRef();
+          showToast(`跟录完成：${take ? take.durationSec.toFixed(1) : '0'}s（可随时切换 NAM 箱头回放 Re-amp）`);
+        }
+        updatePlayButtonUI();
+      },
       onSampleStatusChange: (status) => updateSampleBadge(status),
       onMainLoopCycle: () => {
         if (!speedTrainer) return;
@@ -3340,6 +3348,9 @@
         el['btn-rig-reamp'].textContent = info.status === 'reamping' ? '■ 停止 Re-amp' : '▶ 回放 Re-amp';
         el['btn-rig-reamp'].classList.toggle('is-playing', info.status === 'reamping');
       }
+      if (el['btn-rig-clear-take']) {
+        el['btn-rig-clear-take'].disabled = !info.hasTake && info.status !== 'recording';
+      }
       if (el['btn-rig-export']) {
         el['btn-rig-export'].disabled = !info.hasTake || info.status === 'recording';
       }
@@ -3355,6 +3366,7 @@
         }
       }
     };
+    syncTakeUIRef = syncTakeUI;
 
     const startMeterLoop = () => {
       if (rigMeterTimerId) return;
@@ -3754,6 +3766,17 @@
           syncTakeUI();
           showToast('正在实时 Re-amp 回放，可直接切换不同箱头 / IR 对比音色');
         }
+      });
+    }
+
+    if (el['btn-rig-clear-take']) {
+      el['btn-rig-clear-take'].addEventListener('click', () => {
+        if (typeof recorder.clearTake === 'function') {
+          recorder.clearTake();
+        }
+        updatePlayButtonUI();
+        syncTakeUI();
+        showToast('已重置跟录内容，可重新开始录制');
       });
     }
 
