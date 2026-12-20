@@ -4,6 +4,12 @@
   const AudioEngine = root.BackingTrack ? root.BackingTrack.AudioEngine : require('./audio-engine.js');
   const GuitarRig = root.BackingTrack ? root.BackingTrack.GuitarRig : require('./guitar-rig.js');
 
+  function formatTakeTimestamp(date) {
+    const d = date instanceof Date ? date : new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+  }
+
   function concatFloat32Chunks(chunks, maxFrames) {
     if (!Array.isArray(chunks) || !chunks.length) return new Float32Array(0);
     let total = 0;
@@ -319,6 +325,7 @@
         backingBuffer: backingL.length ? makeAudioBufferFromStereo(ctx, backingL, backingR, sr) : null,
         sampleRate: sr,
         durationSec,
+        recordedAt: new Date(),
         label: rig.isInputConnected() ? '声卡跟录 Take' : '示例 DI 跟录'
       };
       recChunks = null;
@@ -366,6 +373,7 @@
         backingBuffer: null,
         sampleRate: ctx.sampleRate,
         durationSec: diSamples.length / ctx.sampleRate,
+        recordedAt: new Date(),
         label: '内置示例 DI'
       };
 
@@ -430,9 +438,11 @@
     async function exportTakeWav(mode) {
       if (!lastTake) throw new Error('暂无可导出的录音');
       const sr = lastTake.sampleRate || 48000;
+      const stamp = formatTakeTimestamp(lastTake.recordedAt);
+      const durSec = Math.round(lastTake.durationSec);
       if (mode === 'di') {
         const blob = AudioEngine.floatChannelsToWavBlob([lastTake.diChannel], sr);
-        return { blob, filename: `guitar-di-take-${Math.round(lastTake.durationSec)}s.wav` };
+        return { blob, filename: `guitar-di-take-${stamp}-${durSec}s.wav` };
       }
 
       // If we have captured wet guitar output (from real recording), mix directly;
@@ -482,7 +492,7 @@
 
       const [mixL, mixR] = mixBackingAndGuitarChannels(lastTake.backingL, lastTake.backingR, wetL, wetR);
       const blob = AudioEngine.floatChannelsToWavBlob([mixL, mixR], sr);
-      return { blob, filename: `solo-take-mix-${Math.round(lastTake.durationSec)}s.wav` };
+      return { blob, filename: `solo-take-mix-${stamp}-${durSec}s.wav` };
     }
 
     function getInfo() {
@@ -508,6 +518,7 @@
   }
 
   const RecorderAPI = {
+    formatTakeTimestamp,
     concatFloat32Chunks,
     mixBackingAndGuitarChannels,
     createRecorder

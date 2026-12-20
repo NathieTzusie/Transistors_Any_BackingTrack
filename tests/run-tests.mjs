@@ -799,6 +799,9 @@ test('Recorder chunk concatenation, stereo backing+guitar mixing, and 16-bit WAV
   ], 4);
   assert.deepEqual(Array.from(clipped), [1, 2, 3, 4]);
 
+  const sampleDate = new Date(2026, 11, 20, 9, 5, 7);
+  assert.equal(Recorder.formatTakeTimestamp(sampleDate), '20261220-090507');
+
   // Soft-limiting prevents clipping beyond [-1, 1]
   const [mixL, mixR] = Recorder.mixBackingAndGuitarChannels(
     new Float32Array([0.9, -0.9]),
