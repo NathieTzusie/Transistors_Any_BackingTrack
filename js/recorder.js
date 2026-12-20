@@ -54,22 +54,87 @@
     class TakeTapProcessor extends AudioWorkletProcessor {
       constructor() {
         super();
-        this._stopped = false;
+        this._recording = false;
+        this._takeId = 0;
+        this._batchSize = 2048;
+        this._writeIdx = 0;
+        this._allocBuffers();
         this.port.onmessage = (ev) => {
-          if (ev.data === 'stop') this._stopped = true;
+          const msg = ev.data || {};
+          if (msg.type === 'start') {
+            this._recording = true;
+            this._takeId = msg.takeId || 0;
+            this._writeIdx = 0;
+            this._allocBuffers();
+          } else if (msg.type === 'stop') {
+            if (this._recording && this._writeIdx > 0) {
+              this._flush(this._writeIdx);
+            }
+            this._recording = false;
+            this._takeId = 0;
+            this._writeIdx = 0;
+          } else if (msg.type === 'clear') {
+            this._recording = false;
+            this._takeId = 0;
+            this._writeIdx = 0;
+          }
         };
       }
+      _allocBuffers() {
+        const n = this._batchSize;
+        this._di = new Float32Array(n);
+        this._bkL = new Float32Array(n);
+        this._bkR = new Float32Array(n);
+        this._wtL = new Float32Array(n);
+        this._wtR = new Float32Array(n);
+      }
+      _flush(len) {
+        const di = len === this._batchSize ? this._di : this._di.slice(0, len);
+        const bkL = len === this._batchSize ? this._bkL : this._bkL.slice(0, len);
+        const bkR = len === this._batchSize ? this._bkR : this._bkR.slice(0, len);
+        const wtL = len === this._batchSize ? this._wtL : this._wtL.slice(0, len);
+        const wtR = len === this._batchSize ? this._wtR : this._wtR.slice(0, len);
+        this.port.postMessage(
+          { takeId: this._takeId, di, bkL, bkR, wtL, wtR },
+          [di.buffer, bkL.buffer, bkR.buffer, wtL.buffer, wtR.buffer]
+        );
+        this._writeIdx = 0;
+        this._allocBuffers();
+      }
       process(inputs) {
-        if (this._stopped) return false;
+        if (!this._recording) return true;
         const diIn = inputs[0];
         const bkIn = inputs[1];
         const wtIn = inputs[2];
-        const di = (diIn && diIn[0]) ? diIn[0].slice() : new Float32Array(128);
-        const bkL = (bkIn && bkIn[0]) ? bkIn[0].slice() : new Float32Array(di.length);
-        const bkR = (bkIn && bkIn[1]) ? bkIn[1].slice() : bkL.slice();
-        const wtL = (wtIn && wtIn[0]) ? wtIn[0].slice() : new Float32Array(di.length);
-        const wtR = (wtIn && wtIn[1]) ? wtIn[1].slice() : wtL.slice();
-        this.port.postMessage({ di, bkL, bkR, wtL, wtR });
+        const srcDi = (diIn && diIn[0]) ? diIn[0] : null;
+        const srcBkL = (bkIn && bkIn[0]) ? bkIn[0] : null;
+        const srcBkR = (bkIn && bkIn[1]) ? bkIn[1] : srcBkL;
+        const srcWtL = (wtIn && wtIn[0]) ? wtIn[0] : null;
+        const srcWtR = (wtIn && wtIn[1]) ? wtIn[1] : srcWtL;
+        const frames = (srcDi && srcDi.length) || (srcBkL && srcBkL.length) || (srcWtL && srcWtL.length) || 128;
+
+        let srcOff = 0;
+        while (srcOff < frames) {
+          const space = this._batchSize - this._writeIdx;
+          const copyLen = Math.min(space, frames - srcOff);
+          const dstOff = this._writeIdx;
+          if (srcDi) this._di.set(srcDi.subarray(srcOff, srcOff + copyLen), dstOff);
+          else this._di.fill(0, dstOff, dstOff + copyLen);
+          if (srcBkL) this._bkL.set(srcBkL.subarray(srcOff, srcOff + copyLen), dstOff);
+          else this._bkL.fill(0, dstOff, dstOff + copyLen);
+          if (srcBkR) this._bkR.set(srcBkR.subarray(srcOff, srcOff + copyLen), dstOff);
+          else this._bkR.fill(0, dstOff, dstOff + copyLen);
+          if (srcWtL) this._wtL.set(srcWtL.subarray(srcOff, srcOff + copyLen), dstOff);
+          else this._wtL.fill(0, dstOff, dstOff + copyLen);
+          if (srcWtR) this._wtR.set(srcWtR.subarray(srcOff, srcOff + copyLen), dstOff);
+          else this._wtR.fill(0, dstOff, dstOff + copyLen);
+
+          this._writeIdx += copyLen;
+          srcOff += copyLen;
+          if (this._writeIdx >= this._batchSize) {
+            this._flush(this._batchSize);
+          }
+        }
         return true;
       }
     }
@@ -80,10 +145,15 @@
     let status = 'idle'; // 'idle' | 'recording' | 'reamping'
     let lastTake = null;
 
-    // Active recording state
-    let tapWorkletRegistered = new WeakSet();
+    // Persistent tap graph per AudioContext (avoid tearing down / recreating AudioWorkletNode on iOS WebKit)
+    const tapWorkletRegistered = new WeakSet();
+    let tapCtx = null;
     let tapNode = null;
     let tapZeroGain = null;
+    let tapIsWorklet = false;
+
+    let currentTakeId = 0;
+    let activeTakeId = 0;
     let recChunks = null;
     let recStartTime = 0;
 
@@ -111,6 +181,62 @@
       }
     }
 
+    async function ensurePersistentTapNode(ctx) {
+      if (tapNode && tapCtx === ctx) return;
+      // Clean up any node from a previous AudioContext
+      if (tapNode) {
+        try { tapNode.disconnect(); } catch (_) {}
+        tapNode = null;
+      }
+      if (tapZeroGain) {
+        try { tapZeroGain.disconnect(); } catch (_) {}
+        tapZeroGain = null;
+      }
+      tapCtx = ctx;
+
+      const dryTap = rig.getDryTapNode();
+      const masterTap = engine.getMasterNode();
+      const wetTap = rig.getWetOutputNode();
+
+      const hasWorklet = await ensureTapProcessor(ctx);
+      tapZeroGain = ctx.createGain();
+      tapZeroGain.gain.value = 0;
+      tapZeroGain.connect(ctx.destination);
+
+      if (hasWorklet && globalThis.AudioWorkletNode) {
+        tapNode = new globalThis.AudioWorkletNode(ctx, 'tbs-take-tap-processor', {
+          numberOfInputs: 3,
+          numberOfOutputs: 1,
+          outputChannelCount: [1]
+        });
+        tapIsWorklet = true;
+        tapNode.port.onmessage = (ev) => {
+          const d = ev.data;
+          if (!d || status !== 'recording' || !recChunks || d.takeId !== activeTakeId) return;
+          recChunks.di.push(d.di);
+          recChunks.bkL.push(d.bkL);
+          recChunks.bkR.push(d.bkR);
+          recChunks.wtL.push(d.wtL);
+          recChunks.wtR.push(d.wtR);
+        };
+        if (dryTap) dryTap.connect(tapNode, 0, 0);
+        if (masterTap) masterTap.connect(tapNode, 0, 1);
+        if (wetTap) wetTap.connect(tapNode, 0, 2);
+        tapNode.connect(tapZeroGain);
+      } else {
+        // Fallback: mono ScriptProcessor capturing Dry DI via mixer
+        const sp = ctx.createScriptProcessor(2048, 1, 1);
+        tapIsWorklet = false;
+        sp.onaudioprocess = (ev) => {
+          if (status !== 'recording' || !recChunks || !activeTakeId) return;
+          recChunks.di.push(ev.inputBuffer.getChannelData(0).slice());
+        };
+        if (dryTap) dryTap.connect(sp);
+        sp.connect(tapZeroGain);
+        tapNode = sp;
+      }
+    }
+
     function makeAudioBufferFromMono(ctx, data, sr) {
       const buf = ctx.createBuffer(1, Math.max(1, data.length), sr);
       buf.getChannelData(0).set(data);
@@ -125,87 +251,32 @@
       return buf;
     }
 
-    function teardownTapNodes() {
-      if (tapNode) {
-        try {
-          if (tapNode.port) {
-            tapNode.port.onmessage = null;
-            tapNode.port.postMessage('stop');
-          }
-        } catch (_) {}
-        try { if (tapNode.onaudioprocess) tapNode.onaudioprocess = null; } catch (_) {}
-        try { rig.getDryTapNode() && rig.getDryTapNode().disconnect(tapNode); } catch (_) {}
-        try { engine.getMasterNode() && engine.getMasterNode().disconnect(tapNode); } catch (_) {}
-        try { rig.getWetOutputNode() && rig.getWetOutputNode().disconnect(tapNode); } catch (_) {}
-        try { tapNode.disconnect(); } catch (_) {}
-        tapNode = null;
-      }
-      if (tapZeroGain) {
-        try { tapZeroGain.disconnect(); } catch (_) {}
-        tapZeroGain = null;
-      }
-    }
-
     async function startTake(state) {
       if (status === 'recording') return getInfo();
       stopReamp();
-      teardownTapNodes();
 
       const ctx = engine.getContext();
       await rig.ensureInitialized();
       if (ctx.state === 'suspended') await ctx.resume();
 
-      const dryTap = rig.getDryTapNode();
-      const masterTap = engine.getMasterNode();
-      const wetTap = rig.getWetOutputNode();
+      await ensurePersistentTapNode(ctx);
 
-      // Always start a fresh take buffer (never append onto previous take)
+      // Always start a completely fresh take buffer & unique takeId
+      currentTakeId += 1;
+      activeTakeId = currentTakeId;
       recChunks = { di: [], bkL: [], bkR: [], wtL: [], wtR: [] };
-      const hasWorklet = await ensureTapProcessor(ctx);
 
-      tapZeroGain = ctx.createGain();
-      tapZeroGain.gain.value = 0;
-      tapZeroGain.connect(ctx.destination);
-
-      if (hasWorklet && globalThis.AudioWorkletNode) {
-        tapNode = new globalThis.AudioWorkletNode(ctx, 'tbs-take-tap-processor', {
-          numberOfInputs: 3,
-          numberOfOutputs: 1,
-          outputChannelCount: [1]
-        });
-        const activeChunks = recChunks;
-        tapNode.port.onmessage = (ev) => {
-          if (status !== 'recording' || recChunks !== activeChunks || !ev.data) return;
-          activeChunks.di.push(ev.data.di);
-          activeChunks.bkL.push(ev.data.bkL);
-          activeChunks.bkR.push(ev.data.bkR);
-          activeChunks.wtL.push(ev.data.wtL);
-          activeChunks.wtR.push(ev.data.wtR);
-        };
-        if (dryTap) dryTap.connect(tapNode, 0, 0);
-        if (masterTap) masterTap.connect(tapNode, 0, 1);
-        if (wetTap) wetTap.connect(tapNode, 0, 2);
-        tapNode.connect(tapZeroGain);
-      } else {
-        // Fallback: mono ScriptProcessor capturing Dry DI via mixer
-        const sp = ctx.createScriptProcessor(2048, 1, 1);
-        const activeChunks = recChunks;
-        sp.onaudioprocess = (ev) => {
-          if (status !== 'recording' || recChunks !== activeChunks) return;
-          activeChunks.di.push(ev.inputBuffer.getChannelData(0).slice());
-        };
-        if (dryTap) dryTap.connect(sp);
-        sp.connect(tapZeroGain);
-        tapNode = sp;
+      // Always restart backing track cleanly from the start for a new Take
+      if (engine.isPlaying()) {
+        engine.stop(true);
       }
 
       status = 'recording';
       recStartTime = ctx.currentTime;
-
-      // Always restart backing track cleanly from the start for a new Take
-      if (engine.isPlaying()) {
-        engine.stop();
+      if (tapNode && tapIsWorklet && tapNode.port) {
+        tapNode.port.postMessage({ type: 'start', takeId: activeTakeId });
       }
+
       engine.play();
       // If no live USB interface is attached, inject a key-matched Demo DI phrase into dry bus
       if (!rig.isInputConnected()) {
@@ -220,8 +291,11 @@
       if (status !== 'recording') return lastTake;
       const ctx = engine.getContext();
       status = 'idle';
+      activeTakeId = 0;
       rig.stopDemoInjection();
-      teardownTapNodes();
+      if (tapNode && tapIsWorklet && tapNode.port) {
+        try { tapNode.port.postMessage({ type: 'stop' }); } catch (_) {}
+      }
       if (engine.isPlaying()) {
         engine.stop();
       }
@@ -254,10 +328,13 @@
     function clearTake() {
       const wasRecording = status === 'recording';
       stopReamp();
+      activeTakeId = 0;
+      if (tapNode && tapIsWorklet && tapNode.port) {
+        try { tapNode.port.postMessage({ type: 'clear' }); } catch (_) {}
+      }
       if (wasRecording) {
         status = 'idle';
         rig.stopDemoInjection();
-        teardownTapNodes();
         if (engine.isPlaying()) {
           engine.stop();
         }
