@@ -1435,9 +1435,11 @@
   }
 
   const DYNAMICS_PROFILES = {
-    soft:    { id: 'soft',    name: '柔和 (Soft)',     contrast: 0.72, baseScale: 0.88, accentBoost: 1.12, softCut: 0.64 },
-    natural: { id: 'natural', name: '自然 (Natural)',  contrast: 1.0,  baseScale: 1.0,  accentBoost: 1.22, softCut: 0.58 },
-    punchy:  { id: 'punchy',  name: '强律动 (Punchy)', contrast: 1.35, baseScale: 1.02, accentBoost: 1.32, softCut: 0.48 }
+    soft:     { id: 'soft',     name: '柔和 (Soft)',         contrast: 0.72, baseScale: 0.88, accentBoost: 1.12, softCut: 0.64 },
+    natural:  { id: 'natural',  name: '自然 (Natural)',      contrast: 1.0,  baseScale: 1.0,  accentBoost: 1.22, softCut: 0.58 },
+    punchy:   { id: 'punchy',   name: '强律动 (Punchy)',     contrast: 1.35, baseScale: 1.02, accentBoost: 1.32, softCut: 0.48 },
+    backbeat: { id: 'backbeat', name: '反拍重音 (2/4拍)',    contrast: 1.25, baseScale: 1.0,  accentBoost: 1.30, softCut: 0.56 },
+    offbeat:  { id: 'offbeat',  name: '切分反拍 (&拍)',      contrast: 1.25, baseScale: 1.0,  accentBoost: 1.30, softCut: 0.55 }
   };
 
   function clampVel(v, minV, maxV) {
@@ -1492,15 +1494,31 @@
 
   function applyBarDynamics(events, ctx, instType) {
     if (!Array.isArray(events) || !events.length) return events;
-    const profile = DYNAMICS_PROFILES[ctx.dynamics] || DYNAMICS_PROFILES.natural;
+    const dynId = DYNAMICS_PROFILES[ctx.dynamics] ? ctx.dynamics : 'natural';
+    const profile = DYNAMICS_PROFILES[dynId];
     const beatsPerBar = ctx.beatsPerBar || 4;
     const barIdx = ctx.barIndexInSection || 0;
     const instIdx = instType === 'piano' ? 1 : (instType === 'guitar' ? 2 : (instType === 'bass' ? 3 : 4));
 
-    const beatWeights4 = [1.08, 0.78, 0.92, 0.80];
-    const beatWeights3 = [1.10, 0.74, 0.80];
-    const beatWeights6 = [1.10, 0.68, 0.74, 0.94, 0.70, 0.76];
+    const isBackbeatMode = dynId === 'backbeat';
+    const isOffbeatMode = dynId === 'offbeat';
+
+    const beatWeights4 = isBackbeatMode
+      ? [0.76, 1.12, 0.78, 1.14]
+      : (isOffbeatMode ? [0.92, 1.0, 0.92, 1.0] : [1.08, 0.78, 0.92, 0.80]);
+    const beatWeights3 = isBackbeatMode
+      ? [0.78, 1.12, 0.88]
+      : (isOffbeatMode ? [0.92, 1.0, 1.0] : [1.10, 0.74, 0.80]);
+    const beatWeights6 = isBackbeatMode
+      ? [0.80, 0.70, 0.74, 1.14, 0.70, 0.88]
+      : (isOffbeatMode ? [0.92, 0.96, 1.0, 0.96, 0.96, 1.0] : [1.10, 0.68, 0.74, 0.94, 0.70, 0.76]);
     const beatWeights = beatsPerBar === 6 ? beatWeights6 : (beatsPerBar === 3 ? beatWeights3 : beatWeights4);
+
+    const isMetricBackbeat = (bIdx) => (
+      (beatsPerBar === 4 && (bIdx === 1 || bIdx === 3))
+      || (beatsPerBar === 3 && bIdx === 1)
+      || (beatsPerBar === 6 && bIdx === 3)
+    );
 
     for (let i = 0; i < events.length; i++) {
       const ev = events[i];
@@ -1521,13 +1539,16 @@
       } else if (instType === 'drums') {
         const dt = ev.drumType;
         if (dt === 'snare') {
-          const isBackbeat = (beatsPerBar === 4 && (beatIdx === 1 || beatIdx === 3) && subStep === 0)
-            || (beatsPerBar === 6 && beatIdx === 3 && subStep === 0);
-          tier = isBackbeat ? 'accent' : (subStep !== 0 ? 'soft' : 'normal');
+          const isBack = isMetricBackbeat(beatIdx) && subStep === 0;
+          tier = isBack ? 'accent' : (subStep !== 0 ? 'soft' : 'normal');
         } else if (dt === 'kick') {
           tier = (beatIdx === 0 && subStep === 0) ? 'accent' : (subStep !== 0 ? 'soft' : 'normal');
         } else if (dt === 'hihatClosed' || dt === 'ride') {
-          if (subStep !== 0) {
+          if (isOffbeatMode) {
+            tier = subStep === 2 ? 'accent' : (subStep === 0 ? 'soft' : 'normal');
+          } else if (isBackbeatMode) {
+            tier = (subStep === 0 && isMetricBackbeat(beatIdx)) ? 'accent' : (subStep !== 0 ? 'soft' : 'normal');
+          } else if (subStep !== 0) {
             tier = 'soft';
           } else if (beatIdx === 0 || (beatsPerBar === 4 && beatIdx === 2) || (beatsPerBar === 6 && beatIdx === 3)) {
             tier = 'accent';
@@ -1535,8 +1556,26 @@
             tier = 'normal';
           }
         }
+      } else if (isBackbeatMode) {
+        // 2 & 4 Backbeat Accent: chords hit full on 2/4, pull back softly on 1/3; bass stays grounded on beat 1
+        if (subStep === 0 && isMetricBackbeat(beatIdx)) {
+          tier = 'accent';
+        } else if (subStep === 0) {
+          tier = (instType === 'bass' && beatIdx === 0) ? 'normal' : 'soft';
+        } else {
+          tier = 'soft';
+        }
+      } else if (isOffbeatMode) {
+        // Syncopated "&" Upbeat Accent: 8th off-beats (&) pop brightly, on-beats play light/partial
+        if (subStep === 2) {
+          tier = 'accent';
+        } else if (subStep === 0) {
+          tier = (instType === 'bass' && beatIdx === 0) ? 'normal' : 'soft';
+        } else {
+          tier = 'soft';
+        }
       } else {
-        // Melodic / harmonic instruments (piano, guitar, bass)
+        // Standard melodic / harmonic instruments (soft / natural / punchy)
         const isDownbeat = beatIdx === 0 && subStep === 0;
         const isFreshChordAttack = Boolean(rb && rb.isChordAttack && subStep === 0);
         if (isDownbeat) {
@@ -1544,14 +1583,14 @@
         } else if (subStep === 1 || subStep === 3) {
           tier = 'soft';
         } else if (subStep === 2) {
-          // Off-beat 8th note: soft brush unless it's an anticipated chord push or funk/jazz accent
+          // Off-beat 8th note: soft brush unless it's an anticipated chord push
           const isPush = Boolean(rb && rb.isAnticipated);
           tier = isPush ? 'normal' : 'soft';
         } else if (isFreshChordAttack && (beatIdx === 2 || (beatsPerBar === 6 && beatIdx === 3))) {
           tier = 'normal';
         } else if (beatIdx === 1 || beatIdx === 3) {
-          // On-beat weak beats: normal (or soft in 'soft' profile / ballad)
-          tier = (ctx.dynamics === 'soft' && instType !== 'bass') ? 'soft' : 'normal';
+          // On-beat weak beats: normal (or soft in 'soft' profile)
+          tier = (dynId === 'soft' && instType !== 'bass') ? 'soft' : 'normal';
         }
       }
 
@@ -1566,21 +1605,29 @@
         mult *= isExplicitSoft ? (profile.softCut * 0.88) : profile.softCut;
       }
 
-      // Extra hi-hat breathing separation on off-beats
-      if (instType === 'drums' && (ev.drumType === 'hihatClosed' || ev.drumType === 'ride') && subStep !== 0) {
-        mult *= 0.82;
+      // Extra hi-hat breathing separation (flips to on-beat pull-back in offbeat mode)
+      if (instType === 'drums' && (ev.drumType === 'hihatClosed' || ev.drumType === 'ride')) {
+        if (isOffbeatMode && subStep === 0) {
+          mult *= 0.80;
+        } else if (!isOffbeatMode && subStep !== 0) {
+          mult *= 0.82;
+        }
       }
 
       mult *= microHumanFactor(barIdx, step, instIdx);
 
-      const baseVel = typeof ev.velocity === 'number' ? ev.velocity : 0.65;
+      let baseVel = typeof ev.velocity === 'number' ? ev.velocity : 0.65;
+      // Lift originally quiet upstrokes when explicitly promoted to off-beat/backbeat accent
+      if (tier === 'accent' && (isOffbeatMode || isBackbeatMode || isExplicitAccent) && instType !== 'drums') {
+        baseVel = Math.max(baseVel, 0.64);
+      }
       ev.velocity = clampVel(baseVel * mult, 0.16, 0.98);
       ev.dynamicTier = tier;
 
       // Apply partial-chord thinning for guitar and piano
       if ((instType === 'guitar' || instType === 'piano') && Array.isArray(ev.notes)) {
-        // Keep beat 0 downbeat full unless explicitly marked ~soft
-        const allowNormalThin = !(beatIdx === 0 && subStep === 0) || isExplicitSoft;
+        // Keep beat 0 downbeat full in standard modes unless explicitly marked ~soft or backbeat/offbeat mode
+        const allowNormalThin = !(beatIdx === 0 && subStep === 0) || isExplicitSoft || isBackbeatMode || isOffbeatMode;
         if (tier === 'soft' || (tier === 'normal' && allowNormalThin)) {
           ev.notes = thinChordNotesForDynamic(ev.notes, instType, tier, ev.articulation, isExplicitSoft);
         }

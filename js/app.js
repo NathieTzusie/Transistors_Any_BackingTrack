@@ -2643,10 +2643,16 @@
 
     if (el['dynamics-select']) {
       el['dynamics-select'].addEventListener('change', (e) => {
-        const val = ['soft', 'natural', 'punchy'].includes(e.target.value) ? e.target.value : 'natural';
+        const val = ['soft', 'natural', 'punchy', 'backbeat', 'offbeat'].includes(e.target.value) ? e.target.value : 'natural';
         state.dynamics = val;
         refreshArrangementAndTimeline();
-        const labelMap = { soft: '柔和（弱拍轻拂）', natural: '自然（标准乐手律动）', punchy: '强律动（宽强弱对比）' };
+        const labelMap = {
+          soft: '柔和（弱拍轻拂）',
+          natural: '自然（标准乐手律动）',
+          punchy: '强律动（宽强弱对比）',
+          backbeat: '反拍重音（2/4 拍满弦重击，1/3 拍轻拂）',
+          offbeat: '切分反拍（八分 & 反拍重音，正拍轻拂）'
+        };
         showToast(`轻重音动态：${labelMap[val]}`);
       });
     }

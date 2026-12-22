@@ -1574,7 +1574,29 @@ test('Accent (>), Soft/Partial (~) markers, partial-chord note thinning, dynamic
   assert.ok(softPno0.notes.length <= 2, `Expected partial soft piano guide tones (<=2 notes), got ${softPno0.notes.length}`);
   assert.ok(accPno0.notes.length > softPno0.notes.length);
 
-  // 4. Storage #share= round-trip preserves dynamics profile
+  // 4. Backbeat (2/4) and Off-beat (&) accent profiles
+  const backbeatBar = Patterns.generateBarEvents({ beats: ['Am', 'hold', 'hold', 'hold'] }, {
+    beatsPerBar: 4, songKey: keyAm, genre: 'rock', complexity: 2, dynamics: 'backbeat'
+  });
+  const bbBeat0 = backbeatBar.guitar.find((e) => e.timeBeats === 0);
+  const bbBeat1 = backbeatBar.guitar.find((e) => e.timeBeats === 1);
+  assert.ok(bbBeat0 && bbBeat1);
+  assert.equal(bbBeat0.dynamicTier, 'soft');
+  assert.equal(bbBeat1.dynamicTier, 'accent');
+  assert.ok(bbBeat1.velocity > bbBeat0.velocity + 0.15, `Expected backbeat beat 2 vel (${bbBeat1.velocity}) >> beat 1 vel (${bbBeat0.velocity})`);
+  assert.ok(bbBeat1.notes.length > bbBeat0.notes.length, `Expected backbeat beat 2 full chord (${bbBeat1.notes.length}) > beat 1 partial (${bbBeat0.notes.length})`);
+
+  const offbeatBar = Patterns.generateBarEvents({ beats: ['Am', 'hold', 'hold', 'hold'] }, {
+    beatsPerBar: 4, songKey: keyAm, genre: 'rock', complexity: 2, dynamics: 'offbeat'
+  });
+  const obOn = offbeatBar.guitar.find((e) => e.timeBeats === 0);
+  const obAnd = offbeatBar.guitar.find((e) => Math.abs(e.timeBeats - 1.5) < 0.05 || Math.abs(e.timeBeats - 2.5) < 0.05 || Math.abs(e.timeBeats - 3.5) < 0.05);
+  assert.ok(obOn && obAnd);
+  assert.equal(obOn.dynamicTier, 'soft');
+  assert.equal(obAnd.dynamicTier, 'accent');
+  assert.ok(obAnd.velocity > obOn.velocity + 0.15, `Expected off-beat & vel (${obAnd.velocity}) >> on-beat vel (${obOn.velocity})`);
+
+  // 5. Storage #share= round-trip preserves dynamics profile (including backbeat)
   const tr = Chords.transpileProgression('| >Am | ~F | C | G |', { beatsPerBar: 4, maxMainBars: 16, songKey: keyAm });
   const hash = Storage.encodeShareHash({
     name: 'Dynamics Test',
@@ -1583,7 +1605,7 @@ test('Accent (>), Soft/Partial (~) markers, partial-chord note thinning, dynamic
     genre: 'rock',
     keysVoice: 'piano',
     swingAmount: 'auto',
-    dynamics: 'punchy',
+    dynamics: 'backbeat',
     complexity: 3,
     songKey: keyAm,
     introEnabled: false,
@@ -1594,7 +1616,7 @@ test('Accent (>), Soft/Partial (~) markers, partial-chord note thinning, dynamic
   }, Chords);
   const decoded = Storage.decodeShareHash(hash, Chords);
   assert.equal(decoded.ok, true);
-  assert.equal(decoded.data.dynamics, 'punchy');
+  assert.equal(decoded.data.dynamics, 'backbeat');
   assert.equal(decoded.data.transpiled.sections.main[0].beats[0], '>Am');
   assert.equal(decoded.data.transpiled.sections.main[1].beats[0], '~F');
 });

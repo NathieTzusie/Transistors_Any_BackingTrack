@@ -38,7 +38,7 @@
     const swingAmount = (raw.swingAmount === 'auto' || raw.swingAmount === undefined || raw.swingAmount === null || raw.swingAmount === '')
       ? 'auto'
       : Math.max(0, Math.min(100, Math.round(Number(raw.swingAmount) || 0)));
-    const dynamics = ['soft', 'natural', 'punchy'].includes(raw.dynamics) ? raw.dynamics : 'natural';
+    const dynamics = ['soft', 'natural', 'punchy', 'backbeat', 'offbeat'].includes(raw.dynamics) ? raw.dynamics : 'natural';
     const complexity = Math.max(1, Math.min(5, Math.round(Number(raw.complexity) || 3)));
     const songKey = {
       root: (raw.songKey && raw.songKey.root) || 'C',
@@ -282,7 +282,7 @@
     if (state.swingAmount !== undefined && state.swingAmount !== null && state.swingAmount !== 'auto' && state.swingAmount !== '') {
       payload.sw = Math.max(0, Math.min(100, Math.round(Number(state.swingAmount) || 0)));
     }
-    if (state.dynamics && state.dynamics !== 'natural' && ['soft', 'punchy'].includes(state.dynamics)) {
+    if (state.dynamics && state.dynamics !== 'natural' && ['soft', 'punchy', 'backbeat', 'offbeat'].includes(state.dynamics)) {
       payload.dn = state.dynamics;
     }
     if (SongForm && state.songForm && SongForm.isMultiForm(state.songForm)) {
@@ -381,7 +381,7 @@
       const swingAmount = (obj.sw === undefined || obj.sw === null || obj.sw === 'auto' || obj.sw === '')
         ? 'auto'
         : Math.max(0, Math.min(100, Math.round(Number(obj.sw) || 0)));
-      const dynamics = ['soft', 'natural', 'punchy'].includes(obj.dn) ? obj.dn : 'natural';
+      const dynamics = ['soft', 'natural', 'punchy', 'backbeat', 'offbeat'].includes(obj.dn) ? obj.dn : 'natural';
 
       return {
         ok: true,
