@@ -3006,6 +3006,130 @@ button {
   }
 }
 
+/* Solo Transcriber TAB Viewer */
+.solo-tab-controls-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  background: var(--bg-inset);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.solo-tab-legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.solo-tab-viewport {
+  padding: 18px 20px;
+  overflow-x: auto;
+  background: var(--bg-app, #141517);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.5;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+}
+
+.solo-tab-viewport.is-paper {
+  background: #FFFFFF;
+  color: #1A1A1A;
+}
+
+.tab-system {
+  margin-bottom: 18px;
+  white-space: pre;
+}
+
+.tab-chord-row {
+  display: flex;
+  align-items: baseline;
+  margin-bottom: 3px;
+  font-weight: 700;
+  color: var(--amber);
+}
+
+.solo-tab-viewport.is-paper .tab-chord-row {
+  color: #B45309;
+}
+
+.tab-bar-hdr {
+  display: inline-block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tab-str-lbl {
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.tab-dash {
+  color: rgba(255, 255, 255, 0.22);
+}
+
+.solo-tab-viewport.is-paper .tab-dash {
+  color: rgba(0, 0, 0, 0.28);
+}
+
+.tab-barline {
+  color: rgba(255, 255, 255, 0.42);
+}
+
+.solo-tab-viewport.is-paper .tab-barline {
+  color: #333333;
+}
+
+.tab-note {
+  font-weight: 700;
+}
+
+.tab-note.role-root {
+  color: #FF786B;
+}
+
+.tab-note.role-third {
+  color: #F4B35B;
+}
+
+.tab-note.role-fifth {
+  color: #E2E6EC;
+}
+
+.tab-note.role-seventh {
+  color: #5CD6C8;
+}
+
+.tab-note.role-scale {
+  color: #9EB6D4;
+}
+
+.tab-note.role-passing {
+  color: #A78BFA;
+}
+
+.solo-tab-viewport.is-paper .tab-note.role-root { color: #C81E1E; }
+.solo-tab-viewport.is-paper .tab-note.role-third { color: #B45309; }
+.solo-tab-viewport.is-paper .tab-note.role-fifth { color: #111827; }
+.solo-tab-viewport.is-paper .tab-note.role-seventh { color: #0F766E; }
+.solo-tab-viewport.is-paper .tab-note.role-scale { color: #1D4ED8; }
+.solo-tab-viewport.is-paper .tab-note.role-passing { color: #6D28D9; }
+
+.tab-empty {
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+}
+
 @media (max-width: 1020px) {
   .workbench-grid {
     grid-template-columns: 1fr;

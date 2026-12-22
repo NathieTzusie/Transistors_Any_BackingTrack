@@ -273,9 +273,74 @@
       buildInstTrack('Drums', 9, null, 64, drumNotes)
     ];
 
+    const extraSoloNotes = (arguments[2] && Array.isArray(arguments[2].soloNotes)) ? arguments[2].soloNotes : null;
+    if (extraSoloNotes && extraSoloNotes.length) {
+      const soloMapped = extraSoloNotes.map((n) => {
+        const st = Math.max(0, (n.startBeats || 0) * ticksPerBeat);
+        const dur = Math.max(0.08, n.durationBeats || 0.25) * ticksPerBeat;
+        const vel = Math.max(24, Math.min(127, Math.round(n.velocity || 96)));
+        return { pitch: n.midi, startTick: st, endTick: st + dur, velocity: vel };
+      });
+      tracks.push(buildInstTrack('Electric Guitar Solo', 3, 29, 64, soloMapped));
+    }
+
     const bytes = [0x4d, 0x54, 0x68, 0x64]; // "MThd"
     pushUint32BE(bytes, 6);
     pushUint16BE(bytes, 1); // Format 1 (multi-track synchronous)
+    pushUint16BE(bytes, tracks.length);
+    pushUint16BE(bytes, PPQ);
+
+    for (const trk of tracks) {
+      for (let i = 0; i < trk.length; i++) bytes.push(trk[i]);
+    }
+    return new Uint8Array(bytes);
+  }
+
+  function exportSoloToMidiBytes(options) {
+    const opts = options || {};
+    const bpm = Math.max(40, Math.min(240, Number(opts.bpm) || 108));
+    const beatsPerBar = Number(opts.beatsPerBar) || 4;
+    const is68 = beatsPerBar === 6;
+    const ticksPerBeat = is68 ? PPQ / 2 : PPQ;
+    const usPerQuarter = Math.round((is68 ? 120000000 : 60000000) / bpm);
+    const title = String(opts.name || 'Electric Guitar Solo');
+
+    const conductorEvents = [
+      { tick: 0, order: -3, bytes: makeMetaEvent(0x03, stringToUtf8Bytes(title)) },
+      { tick: 0, order: -2, bytes: makeMetaEvent(0x58, [is68 ? 6 : beatsPerBar, is68 ? 3 : 2, 24, 8]) },
+      {
+        tick: 0,
+        order: -2,
+        bytes: makeMetaEvent(0x51, [
+          (usPerQuarter >>> 16) & 0xff,
+          (usPerQuarter >>> 8) & 0xff,
+          usPerQuarter & 0xff
+        ])
+      }
+    ];
+
+    const soloMapped = (opts.soloNotes || []).map((n) => {
+      const st = Math.max(0, (n.startBeats || 0) * ticksPerBeat);
+      const dur = Math.max(0.08, n.durationBeats || 0.25) * ticksPerBeat;
+      const vel = Math.max(24, Math.min(127, Math.round(n.velocity || 96)));
+      return { pitch: n.midi, startTick: st, endTick: st + dur, velocity: vel };
+    });
+
+    const soloHead = [
+      { tick: 0, order: -3, bytes: makeMetaEvent(0x03, stringToUtf8Bytes('Electric Guitar Solo')) },
+      { tick: 0, order: -2, bytes: [0xb0, 7, 108] },
+      { tick: 0, order: -2, bytes: [0xb0, 10, 64] },
+      { tick: 0, order: -2, bytes: [0xc0, 29] } // GM 29: Overdriven Guitar
+    ];
+
+    const tracks = [
+      buildTrackChunk(conductorEvents),
+      buildTrackChunk(soloHead.concat(notesToTrackEvents(soloMapped, 0)))
+    ];
+
+    const bytes = [0x4d, 0x54, 0x68, 0x64];
+    pushUint32BE(bytes, 6);
+    pushUint16BE(bytes, 1);
     pushUint16BE(bytes, tracks.length);
     pushUint16BE(bytes, PPQ);
 
@@ -415,6 +480,7 @@
     DRUM_MIDI_MAP,
     encodeVarLen,
     exportTimelineToMidiBytes,
+    exportSoloToMidiBytes,
     buildMidiFilename,
     parseMidiSummary
   };

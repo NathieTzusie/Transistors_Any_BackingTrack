@@ -257,6 +257,31 @@
       return buf;
     }
 
+    let recMeta = null;
+
+    function extractBarChordsFromState(state) {
+      if (!state || !state.sections) return [];
+      const out = [];
+      const appendBars = (arr) => {
+        (arr || []).forEach((bar) => {
+          const beats = (bar && Array.isArray(bar.beats)) ? bar.beats.slice() : [];
+          let cur = '';
+          const resolved = beats.map((tok) => {
+            if (!tok || tok === 'hold') return cur;
+            if (tok === 'NC') { cur = ''; return ''; }
+            cur = tok;
+            return tok;
+          });
+          out.push(resolved);
+        });
+      };
+      if (state.introEnabled && state.sections.intro && state.sections.intro.length) {
+        appendBars(state.sections.intro);
+      }
+      appendBars(state.sections.main);
+      return out;
+    }
+
     async function startTake(state) {
       if (status === 'recording') return getInfo();
       stopReamp();
@@ -271,6 +296,12 @@
       currentTakeId += 1;
       activeTakeId = currentTakeId;
       recChunks = { di: [], bkL: [], bkR: [], wtL: [], wtR: [] };
+      recMeta = {
+        bpm: (state && state.bpm) || 108,
+        beatsPerBar: (state && state.beatsPerBar) || 4,
+        songKey: state && state.songKey ? Object.assign({}, state.songKey) : { root: 'A', mode: 'minor' },
+        barChords: extractBarChordsFromState(state)
+      };
 
       // Always restart backing track cleanly from the start for a new Take
       if (engine.isPlaying()) {
@@ -314,6 +345,7 @@
       const wetL = concatFloat32Chunks(chunks.wtL);
       const wetR = concatFloat32Chunks(chunks.wtR);
       const durationSec = diChannel.length > 0 ? (diChannel.length / sr) : Math.max(0.1, ctx.currentTime - recStartTime);
+      const meta = recMeta || { bpm: 108, beatsPerBar: 4, songKey: { root: 'A', mode: 'minor' }, barChords: [] };
 
       lastTake = {
         diChannel,
@@ -325,6 +357,10 @@
         backingBuffer: backingL.length ? makeAudioBufferFromStereo(ctx, backingL, backingR, sr) : null,
         sampleRate: sr,
         durationSec,
+        bpm: meta.bpm,
+        beatsPerBar: meta.beatsPerBar,
+        songKey: meta.songKey,
+        barChords: meta.barChords,
         recordedAt: new Date(),
         label: rig.isInputConnected() ? '声卡跟录 Take' : '示例 DI 跟录'
       };
@@ -373,6 +409,10 @@
         backingBuffer: null,
         sampleRate: ctx.sampleRate,
         durationSec: diSamples.length / ctx.sampleRate,
+        bpm: (state && state.bpm) || 108,
+        beatsPerBar: (state && state.beatsPerBar) || 4,
+        songKey: state && state.songKey ? Object.assign({}, state.songKey) : { root: 'A', mode: 'minor' },
+        barChords: extractBarChordsFromState(state),
         recordedAt: new Date(),
         label: '内置示例 DI'
       };

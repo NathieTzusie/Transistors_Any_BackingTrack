@@ -1621,6 +1621,101 @@ test('Accent (>), Soft/Partial (~) markers, partial-chord note thinning, dynamic
   assert.equal(decoded.data.transpiled.sections.main[1].beats[0], '~F');
 });
 
+test('SoloTranscriber accurately transcribes Dry DI melody to MIDI notes, DP guitar TAB, harmonic roles, and SMF Solo/Full MIDI', () => {
+  const SoloTranscriber = require('../js/solo-transcriber.js');
+  const MidiExport = require('../js/midi-export.js');
+
+  const sr = 48000;
+  const bpm = 120; // 0.5s per beat
+  const targetMidis = [57, 60, 62, 64, 67]; // A3, C4, D4, E4, G4 (5th-position A minor pentatonic)
+  const noteSec = 0.44;
+  const gapSec = 0.06;
+  const stepSec = noteSec + gapSec; // 0.50s = 1 beat at 120 BPM
+  const totalSamples = Math.ceil(targetMidis.length * stepSec * sr);
+  const di = new Float32Array(totalSamples);
+
+  targetMidis.forEach((midi, idx) => {
+    const freq = SoloTranscriber.midiToFreq(midi);
+    const startSample = Math.floor(idx * stepSec * sr);
+    const len = Math.floor(noteSec * sr);
+    for (let i = 0; i < len && startSample + i < totalSamples; i++) {
+      const t = i / sr;
+      const attack = Math.min(1, t / 0.008);
+      const decay = Math.exp(-t * 2.8);
+      const env = attack * decay * 0.45;
+      // Fundamental + natural 2nd/3rd guitar harmonics
+      const wave = Math.sin(2 * Math.PI * freq * t)
+        + 0.35 * Math.sin(2 * Math.PI * freq * 2 * t)
+        + 0.14 * Math.sin(2 * Math.PI * freq * 3 * t);
+      di[startSample + i] = wave * env;
+    }
+  });
+
+  const res = SoloTranscriber.transcribeTake({
+    diChannel: di,
+    sampleRate: sr,
+    bpm,
+    beatsPerBar: 4,
+    songKey: { root: 'A', mode: 'minor' },
+    barChords: [['Am', 'Am', 'Am', 'Am'], ['Am', 'Am', 'Am', 'Am']]
+  }, {
+    quantizeMode: '8th',
+    sensitivity: 'medium',
+    preferredZone: { minFret: 5, maxFret: 9 }
+  }, Chords);
+
+  assert.equal(res.noteCount, 5, `Expected 5 transcribed notes, got ${res.noteCount}`);
+  assert.deepEqual(res.notes.map((n) => n.midi), targetMidis);
+
+  // Check DP guitar TAB stays comfortably inside/near the 5..9 fret box
+  res.tabNotes.forEach((tn) => {
+    assert.ok(tn.stringIdx >= 0 && tn.stringIdx <= 5);
+    assert.ok(tn.fret >= 5 && tn.fret <= 10, `Expected fret in/near 5..9 box, got fret ${tn.fret} for MIDI ${tn.midi}`);
+  });
+
+  // Check harmonic role annotation against Am
+  assert.equal(res.tabNotes[0].harmonicRole, 'root');    // A
+  assert.equal(res.tabNotes[1].harmonicRole, 'third');   // C
+  assert.equal(res.tabNotes[3].harmonicRole, 'fifth');   // E
+  assert.equal(res.tabNotes[4].harmonicRole, 'seventh'); // G
+
+  // Check ASCII & HTML TAB rendering
+  assert.ok(res.ascii.includes('e|') && res.ascii.includes('E|'));
+  assert.ok(res.html.includes('tab-system') && res.html.includes('role-root'));
+
+  // Check Solo-only MIDI export (2 tracks: Conductor + Electric Guitar Solo)
+  const soloMidi = MidiExport.exportSoloToMidiBytes({
+    bpm,
+    beatsPerBar: 4,
+    soloNotes: res.notes,
+    name: 'Test Solo'
+  });
+  const soloSum = MidiExport.parseMidiSummary(soloMidi);
+  assert.equal(soloSum.format, 1);
+  assert.equal(soloSum.numTracks, 2);
+  assert.ok(soloSum.trackNames.includes('Electric Guitar Solo'));
+  assert.equal(soloSum.noteOnCount, 5);
+
+  // Check Full Band + Solo MIDI export (6 tracks)
+  const tr = Chords.transpileProgression('| Am | F |', { beatsPerBar: 4, maxMainBars: 16, songKey: { root: 'A', mode: 'minor' } });
+  const mockState = {
+    bpm,
+    beatsPerBar: 4,
+    genre: 'rock',
+    keysVoice: 'piano',
+    complexity: 2,
+    songKey: { root: 'A', mode: 'minor' },
+    introEnabled: false,
+    outroEnabled: false,
+    sections: tr.sections
+  };
+  const tl = Patterns.generateTimelineEvents(mockState);
+  const fullMidi = MidiExport.exportTimelineToMidiBytes(mockState, tl, { soloNotes: res.notes });
+  const fullSum = MidiExport.parseMidiSummary(fullMidi);
+  assert.equal(fullSum.numTracks, 6);
+  assert.ok(fullSum.trackNames.includes('Electric Guitar Solo'));
+});
+
 
 
 

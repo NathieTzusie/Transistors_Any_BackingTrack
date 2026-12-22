@@ -1,7 +1,7 @@
 (function (root) {
   'use strict';
 
-  const { Chords, SongForm, HarmonyAdvisor, LeadSheet, Patterns, AudioEngine, Fretboard, Storage, SpeedTrainer, GuitarRig, Recorder, MidiExport, EarTrainer, WorkspaceModes } = root.BackingTrack;
+  const { Chords, SongForm, HarmonyAdvisor, LeadSheet, Patterns, AudioEngine, Fretboard, Storage, SpeedTrainer, GuitarRig, Recorder, SoloTranscriber, MidiExport, EarTrainer, WorkspaceModes } = root.BackingTrack;
 
   const MAX_MAIN_BARS = 16;
 
@@ -78,7 +78,11 @@
       'fret-position-select', 'caged-shape-group',
       'solo-rig-panel', 'rig-engine-badge', 'btn-rig-input', 'rig-device-select', 'rig-channel-select',
       'rig-meter-fill', 'rig-clip-led', 'rig-monitor-mode',
-      'btn-rig-demo-di', 'btn-rig-record', 'btn-rig-reamp', 'rig-take-badge', 'btn-rig-clear-take', 'btn-rig-export',
+      'btn-rig-demo-di', 'btn-rig-record', 'btn-rig-reamp', 'rig-take-badge', 'btn-rig-clear-take', 'btn-rig-export', 'btn-rig-transcribe',
+      'solo-tab-modal', 'solo-tab-summary', 'solo-tab-viewport',
+      'tab-quantize-select', 'tab-sensitivity-select',
+      'btn-tab-export-solo-midi', 'btn-tab-export-full-midi', 'btn-tab-copy-ascii',
+      'btn-tab-theme', 'btn-tab-print', 'btn-tab-close',
       'rig-amp-select', 'btn-rig-load-nam', 'rig-nam-file',
       'rig-cab-select', 'btn-rig-load-ir', 'rig-ir-file',
       'rig-drive', 'rig-gate', 'rig-eq-bass', 'rig-eq-mid', 'rig-eq-treble', 'rig-delay', 'rig-reverb', 'rig-level',
@@ -3437,6 +3441,9 @@
       if (el['btn-rig-export']) {
         el['btn-rig-export'].disabled = !info.hasTake || info.status === 'recording';
       }
+      if (el['btn-rig-transcribe']) {
+        el['btn-rig-transcribe'].disabled = !info.hasTake || info.status === 'recording';
+      }
       if (el['rig-take-badge']) {
         if (info.status === 'recording') {
           el['rig-take-badge'].textContent = '正在同步跟录…';
@@ -3888,6 +3895,179 @@
         }
       });
     }
+
+    // Solo Dry DI -> Guitar TAB & Solo MIDI Modal
+    let lastSoloTabResult = null;
+    let soloTabPaperMode = false;
+
+    const resolvePreferredTabZone = () => {
+      if (Fretboard && typeof Fretboard.resolveNeckWindow === 'function') {
+        const keyPc = Chords.parseNoteName((state.songKey && state.songKey.root) || 'A');
+        const win = Fretboard.resolveNeckWindow({
+          positionId: state.fretPosition || 'all',
+          cagedShape: state.cagedShape || 'off',
+          rootPc: keyPc >= 0 ? keyPc : 9
+        });
+        if (win && typeof win.minFret === 'number' && typeof win.maxFret === 'number' && (win.minFret > 0 || win.maxFret < 15)) {
+          return { minFret: win.minFret, maxFret: win.maxFret };
+        }
+      }
+      return { minFret: 5, maxFret: 12 };
+    };
+
+    const renderSoloTabModal = () => {
+      if (!SoloTranscriber || !el['solo-tab-viewport']) return;
+      const take = recorder.getLastTake();
+      if (!take) {
+        lastSoloTabResult = null;
+        el['solo-tab-viewport'].innerHTML = '<div class="tab-empty">暂无可转谱的跟录内容。</div>';
+        if (el['solo-tab-summary']) el['solo-tab-summary'].textContent = '暂无录音';
+        return;
+      }
+      const quantizeMode = (el['tab-quantize-select'] && el['tab-quantize-select'].value) || '16th';
+      const sensitivity = (el['tab-sensitivity-select'] && el['tab-sensitivity-select'].value) || 'medium';
+      const preferredZone = resolvePreferredTabZone();
+
+      const res = SoloTranscriber.transcribeTake(take, {
+        quantizeMode,
+        sensitivity,
+        preferredZone
+      }, Chords);
+      lastSoloTabResult = res;
+
+      el['solo-tab-viewport'].innerHTML = res.html;
+      el['solo-tab-viewport'].classList.toggle('is-paper', soloTabPaperMode);
+      if (el['solo-tab-summary']) {
+        const keyLabel = res.songKey ? `${res.songKey.root}${res.songKey.mode === 'minor' ? 'm' : ''}` : '';
+        el['solo-tab-summary'].textContent = res.noteCount > 0
+          ? `识别 ${res.noteCount} 个音符 · ${res.totalBars} 小节 · ${res.bpm} BPM (${keyLabel}) · 把位 ${preferredZone.minFret}–${preferredZone.maxFret}品`
+          : '未检测到清晰单音，请尝试调高灵敏度';
+      }
+      const noNotes = !res.noteCount;
+      if (el['btn-tab-export-solo-midi']) el['btn-tab-export-solo-midi'].disabled = noNotes;
+      if (el['btn-tab-export-full-midi']) el['btn-tab-export-full-midi'].disabled = noNotes;
+      if (el['btn-tab-copy-ascii']) el['btn-tab-copy-ascii'].disabled = noNotes;
+    };
+
+    const openSoloTabModal = () => {
+      if (!el['solo-tab-modal']) return;
+      renderSoloTabModal();
+      el['solo-tab-modal'].classList.remove('hidden');
+    };
+
+    const closeSoloTabModal = () => {
+      if (el['solo-tab-modal']) el['solo-tab-modal'].classList.add('hidden');
+    };
+
+    const triggerBinaryDownload = (bytes, mime, filename) => {
+      const blob = new Blob([bytes], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    };
+
+    if (el['btn-rig-transcribe']) {
+      el['btn-rig-transcribe'].addEventListener('click', () => {
+        if (!SoloTranscriber) {
+          showToast('转谱模块未加载');
+          return;
+        }
+        openSoloTabModal();
+      });
+    }
+
+    if (el['tab-quantize-select']) {
+      el['tab-quantize-select'].addEventListener('change', () => renderSoloTabModal());
+    }
+    if (el['tab-sensitivity-select']) {
+      el['tab-sensitivity-select'].addEventListener('change', () => renderSoloTabModal());
+    }
+
+    if (el['btn-tab-export-solo-midi']) {
+      el['btn-tab-export-solo-midi'].addEventListener('click', () => {
+        if (!MidiExport || !lastSoloTabResult || !lastSoloTabResult.notes.length) return;
+        const take = recorder.getLastTake();
+        const stamp = Recorder && typeof Recorder.formatTakeTimestamp === 'function'
+          ? Recorder.formatTakeTimestamp(take && take.recordedAt)
+          : String(Date.now());
+        const bytes = MidiExport.exportSoloToMidiBytes({
+          bpm: lastSoloTabResult.bpm,
+          beatsPerBar: lastSoloTabResult.beatsPerBar,
+          soloNotes: lastSoloTabResult.notes,
+          name: `Solo Take ${stamp}`
+        });
+        const filename = `solo-midi-${stamp}.mid`;
+        triggerBinaryDownload(bytes, 'audio/midi', filename);
+        showToast(`已导出电吉他 Solo MIDI：${filename}`);
+      });
+    }
+
+    if (el['btn-tab-export-full-midi']) {
+      el['btn-tab-export-full-midi'].addEventListener('click', () => {
+        if (!MidiExport || !lastSoloTabResult || !lastSoloTabResult.notes.length) return;
+        const take = recorder.getLastTake();
+        const stamp = Recorder && typeof Recorder.formatTakeTimestamp === 'function'
+          ? Recorder.formatTakeTimestamp(take && take.recordedAt)
+          : String(Date.now());
+        const bytes = MidiExport.exportTimelineToMidiBytes(state, compiledTimeline, {
+          soloNotes: lastSoloTabResult.notes
+        });
+        const filename = `solo-fullmix-${stamp}.mid`;
+        triggerBinaryDownload(bytes, 'audio/midi', filename);
+        showToast(`已导出伴奏+Solo 完整多轨 MIDI：${filename}`);
+      });
+    }
+
+    if (el['btn-tab-copy-ascii']) {
+      el['btn-tab-copy-ascii'].addEventListener('click', async () => {
+        if (!lastSoloTabResult || !lastSoloTabResult.ascii) return;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(lastSoloTabResult.ascii);
+            showToast('已复制 6 线谱 ASCII TAB 到剪贴板');
+          } else {
+            showToast('当前环境不支持自动复制，请直接打印或导出 MIDI');
+          }
+        } catch (_) {
+          showToast('复制失败，请手动选中复制');
+        }
+      });
+    }
+
+    if (el['btn-tab-theme']) {
+      el['btn-tab-theme'].addEventListener('click', () => {
+        soloTabPaperMode = !soloTabPaperMode;
+        if (el['solo-tab-viewport']) el['solo-tab-viewport'].classList.toggle('is-paper', soloTabPaperMode);
+        el['btn-tab-theme'].textContent = soloTabPaperMode ? '暗色谱架' : '白底打印纸';
+      });
+    }
+
+    if (el['btn-tab-print']) {
+      el['btn-tab-print'].addEventListener('click', () => {
+        if (typeof window !== 'undefined' && typeof window.print === 'function') window.print();
+      });
+    }
+
+    if (el['btn-tab-close']) {
+      el['btn-tab-close'].addEventListener('click', closeSoloTabModal);
+    }
+
+    if (el['solo-tab-modal']) {
+      el['solo-tab-modal'].addEventListener('click', (e) => {
+        if (e.target === el['solo-tab-modal']) closeSoloTabModal();
+      });
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && el['solo-tab-modal'] && !el['solo-tab-modal'].classList.contains('hidden')) {
+        closeSoloTabModal();
+      }
+    });
   }
 
   function tryLoadFromUrlHash() {
