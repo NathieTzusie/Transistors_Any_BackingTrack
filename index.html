@@ -6,7 +6,7 @@
   <title>Transistor Backing Studio · 电吉他 Solo 伴奏工作站</title>
   <meta name="description" content="网页版电吉他 Solo 伴奏生成工作站：支持自定义和弦进行转译、拖拽编曲、16小节多轨时间轴、钢琴/民谣吉他/贝斯/架子鼓伴奏与动态指板音阶提示。" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231C1E22'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23E59A3B' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23E05246'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css?v=14" />
+  <link rel="stylesheet" href="css/style.css?v=19" />
 </head>
 <body>
   <div class="studio-shell">
@@ -201,6 +201,11 @@
             <option value="67">Shuffle (67%)</option>
             <option value="80">重度 Shuffle (80%)</option>
           </select>
+          <select id="dynamics-select" class="select-ctrl select-xs" aria-label="轻重音动态" title="调节伴奏强弱对比与轻拍减弦/减音呼吸感">
+            <option value="soft">动态: 柔和</option>
+            <option value="natural" selected>动态: 自然</option>
+            <option value="punchy">动态: 强律动</option>
+          </select>
         </div>
 
         <div class="ctrl-cluster">
@@ -359,9 +364,12 @@
 
           <div class="palette-target-row">
             <span id="palette-target-badge" class="palette-target-badge" title="点击下方和弦将直接写入此格子并自动跳至下一格">写入目标：MAIN 1.1</span>
-            <div id="palette-step-switch" class="segmented-ctrl segmented-ctrl-sm" role="group" aria-label="点选步进模式">
-              <button type="button" class="seg-btn active" data-step="beat" title="点一下写入当前拍并跳到下一拍">按拍步进</button>
-              <button type="button" class="seg-btn" data-step="bar" title="点一下填满整小节并跳到下一小节">整小节</button>
+            <div class="palette-target-actions">
+              <button id="btn-cycle-slot-dyn" class="btn btn-sm btn-dyn-cycle" type="button" title="切换当前选中和弦的轻重音：常规 → > 重音满弦 → ~ 轻弹减音">力度：常规</button>
+              <div id="palette-step-switch" class="segmented-ctrl segmented-ctrl-sm" role="group" aria-label="点选步进模式">
+                <button type="button" class="seg-btn active" data-step="beat" title="点一下写入当前拍并跳到下一拍">按拍步进</button>
+                <button type="button" class="seg-btn" data-step="bar" title="点一下填满整小节并跳到下一小节">整小节</button>
+              </div>
             </div>
           </div>
 
@@ -387,7 +395,7 @@
             <div><strong>2. 精准坐标写法：</strong><code>1: Am7</code> (第1小节)、<code>1-4: Am</code> (1~4小节)、<code>2.3: G7</code> (第2小节第3拍)、<code>4.3-4.4: E7</code></div>
             <div><strong>3. 前奏 / 尾奏：</strong><code>intro: | Dm7 | A7 |</code> 或 <code>outro 1.3: G7</code>（留空则为纯架子鼓）</div>
             <div><strong>4. 级数和弦：</strong>可写 <code>| i | VI | III | V7 |</code> 或 <code>| ii7 | V7 | Imaj7 |</code> 自动按当前调性转译</div>
-            <div><strong>5. 演奏切口与抢拍：</strong>和弦后加 <code>!</code> 如 <code>E7!</code> 为全乐队齐奏停顿（留白供吉他加花）；加 <code>^</code> 如 <code>^Fmaj7</code> 为提前半拍抢拍切分</div>
+            <div><strong>5. 演奏切口、抢拍与轻重音：</strong><code>E7!</code> 齐奏停顿；<code>^Fmaj7</code> 提前半拍抢拍；<code>&gt;Am</code> 强拍重音满弦；<code>~Am</code> 轻弹（吉他仅拂高音弦 / 钢琴仅点引导音）</div>
             <div><strong>6. 多段落曲式：</strong><code>form: A -> A -> B -> A</code>，分段定义 <code>A (Lv.2): | Am | F |</code> 与 <code>B (Lv.4): | C | G |</code></div>
           </div>
 
@@ -732,20 +740,20 @@
 
   <div id="studio-toast" class="studio-toast" role="status" aria-live="polite"></div>
 
-  <script src="js/chords.js?v=8"></script>
+  <script src="js/chords.js?v=19"></script>
   <script src="js/song-form.js?v=8"></script>
   <script src="js/harmony-advisor.js?v=81"></script>
   <script src="js/lead-sheet.js?v=8"></script>
-  <script src="js/patterns.js?v=8"></script>
-  <script src="js/audio-engine.js?v=14"></script>
+  <script src="js/patterns.js?v=19"></script>
+  <script src="js/audio-engine.js?v=19"></script>
   <script src="js/fretboard.js?v=8"></script>
-  <script src="js/storage.js?v=8"></script>
+  <script src="js/storage.js?v=19"></script>
   <script src="js/speed-trainer.js?v=8"></script>
   <script src="js/guitar-rig.js?v=11"></script>
   <script src="js/recorder.js?v=18"></script>
   <script src="js/midi-export.js?v=8"></script>
   <script src="js/ear-trainer.js?v=8"></script>
   <script src="js/workspace-modes.js?v=8"></script>
-  <script src="js/app.js?v=16"></script>
+  <script src="js/app.js?v=19"></script>
 </body>
 </html>

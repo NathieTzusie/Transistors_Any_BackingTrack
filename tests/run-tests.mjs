@@ -1517,6 +1517,88 @@ test('EarTrainer supports chord-color and interval-scale (intervals & modes) sub
   assert.equal(mRes.state.stats.solvedCount, 3);
 });
 
+test('Accent (>), Soft/Partial (~) markers, partial-chord note thinning, dynamics profiles, and Storage round-trip work accurately', () => {
+  const Storage = require('../js/storage.js');
+  const keyAm = { root: 'A', mode: 'minor' };
+  const keyCm = { root: 'C', mode: 'minor' };
+
+  // 1. Standalone ~ remains hold, while >Am / ~Fmaj7 / >^G7! parse dynamic markers
+  assert.equal(Chords.parseChord('~', keyAm).type, 'hold');
+  const acc = Chords.parseChord('>Am', keyAm);
+  assert.equal(acc.valid, true);
+  assert.equal(acc.isAccent, true);
+  assert.equal(acc.isSoft, false);
+  assert.equal(acc.tokenSymbol, '>Am');
+
+  const soft = Chords.parseChord('~Fmaj7', keyAm);
+  assert.equal(soft.valid, true);
+  assert.equal(soft.isSoft, true);
+  assert.equal(soft.isAccent, false);
+  assert.equal(soft.tokenSymbol, '~Fmaj7');
+
+  const combo = Chords.parseChord('>^G7!', keyAm);
+  assert.equal(combo.valid, true);
+  assert.equal(combo.isAccent, true);
+  assert.equal(combo.anticipate, true);
+  assert.equal(combo.stopTime, true);
+  assert.equal(combo.tokenSymbol, '>^G7!');
+
+  // 2. setTokenDynamic & transposition preserve dynamic markers
+  assert.equal(Chords.setTokenDynamic('^Am!', 'accent', keyAm), '>^Am!');
+  assert.equal(Chords.setTokenDynamic('>^Am!', 'soft', keyAm), '~^Am!');
+  assert.equal(Chords.setTokenDynamic('~^Am!', 'normal', keyAm), '^Am!');
+  assert.equal(Chords.transposeChordToken('>Am', keyAm, keyCm), '>Cm');
+  assert.equal(Chords.transposeChordToken('~F', keyAm, keyCm), '~Ab');
+
+  // 3. Partial-chord thinning & velocity separation in Patterns (>Am vs ~Am)
+  const accBar = Patterns.generateBarEvents({ beats: ['>Am', 'hold', 'hold', 'hold'] }, {
+    beatsPerBar: 4, songKey: keyAm, genre: 'rock', complexity: 3, dynamics: 'natural'
+  });
+  const softBar = Patterns.generateBarEvents({ beats: ['~Am', 'hold', 'hold', 'hold'] }, {
+    beatsPerBar: 4, songKey: keyAm, genre: 'rock', complexity: 3, dynamics: 'natural'
+  });
+
+  const accGtr0 = accBar.guitar.find((e) => e.timeBeats === 0);
+  const softGtr0 = softBar.guitar.find((e) => e.timeBeats === 0);
+  assert.ok(accGtr0 && softGtr0);
+  assert.equal(accGtr0.dynamicTier, 'accent');
+  assert.equal(softGtr0.dynamicTier, 'soft');
+  assert.ok(accGtr0.velocity > softGtr0.velocity + 0.15, `Expected accent vel (${accGtr0.velocity}) >> soft vel (${softGtr0.velocity})`);
+  assert.ok(accGtr0.notes.length >= 5, `Expected full accented guitar chord (>=5 strings), got ${accGtr0.notes.length}`);
+  assert.ok(softGtr0.notes.length <= 3, `Expected partial soft guitar brush (<=3 strings), got ${softGtr0.notes.length}`);
+
+  const accPno0 = accBar.piano.find((e) => e.timeBeats === 0);
+  const softPno0 = softBar.piano.find((e) => e.timeBeats === 0);
+  assert.ok(accPno0 && softPno0);
+  assert.ok(accPno0.velocity > softPno0.velocity + 0.15);
+  assert.ok(softPno0.notes.length <= 2, `Expected partial soft piano guide tones (<=2 notes), got ${softPno0.notes.length}`);
+  assert.ok(accPno0.notes.length > softPno0.notes.length);
+
+  // 4. Storage #share= round-trip preserves dynamics profile
+  const tr = Chords.transpileProgression('| >Am | ~F | C | G |', { beatsPerBar: 4, maxMainBars: 16, songKey: keyAm });
+  const hash = Storage.encodeShareHash({
+    name: 'Dynamics Test',
+    bpm: 108,
+    beatsPerBar: 4,
+    genre: 'rock',
+    keysVoice: 'piano',
+    swingAmount: 'auto',
+    dynamics: 'punchy',
+    complexity: 3,
+    songKey: keyAm,
+    introEnabled: false,
+    introBars: 2,
+    outroEnabled: false,
+    outroBars: 2,
+    sections: tr.sections
+  }, Chords);
+  const decoded = Storage.decodeShareHash(hash, Chords);
+  assert.equal(decoded.ok, true);
+  assert.equal(decoded.data.dynamics, 'punchy');
+  assert.equal(decoded.data.transpiled.sections.main[0].beats[0], '>Am');
+  assert.equal(decoded.data.transpiled.sections.main[1].beats[0], '~F');
+});
+
 
 
 

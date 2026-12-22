@@ -1374,6 +1374,44 @@ button {
   border: 1px solid var(--border-subtle);
 }
 
+.palette-target-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.btn-dyn-cycle {
+  height: 28px;
+  padding: 0 9px;
+  font-size: 11.5px;
+  font-family: var(--font-mono);
+  touch-action: manipulation;
+}
+
+.btn-dyn-cycle.is-accent {
+  background: rgba(224, 82, 70, 0.18);
+  border-color: rgba(224, 82, 70, 0.65);
+  color: #FF958A;
+}
+
+.btn-dyn-cycle.is-soft {
+  background: rgba(62, 168, 156, 0.18);
+  border-color: rgba(62, 168, 156, 0.65);
+  color: #7CE3D6;
+}
+
+.chord-pill.is-accent {
+  border-color: rgba(224, 82, 70, 0.78);
+  box-shadow: inset 0 0 0 1px rgba(224, 82, 70, 0.35);
+}
+
+.chord-pill.is-soft {
+  border-style: dashed;
+  border-color: rgba(62, 168, 156, 0.72);
+  opacity: 0.86;
+}
+
 .palette-target-badge {
   font-family: var(--font-mono);
   font-size: 12px;

@@ -140,12 +140,14 @@
     const resolved = [];
     let current = carryChord || null;
     let activeStopMode = false;
+    let activeDynamic = (carryChord && carryChord.dynamic) || 'normal';
 
     for (let b = 0; b < beatsPerBar; b++) {
       const token = rawBeats[b] || 'hold';
       if (token === 'NC') {
         current = null;
         activeStopMode = false;
+        activeDynamic = 'normal';
         resolved.push({
           beat: b,
           token: 'NC',
@@ -153,9 +155,13 @@
           isChordAttack: false,
           isStopHit: false,
           isStopSilence: false,
-          isAnticipated: false
+          isAnticipated: false,
+          dynamic: 'normal',
+          isAccent: false,
+          isSoft: false
         });
       } else if (token === 'hold') {
+        const dyn = current ? activeDynamic : 'normal';
         resolved.push({
           beat: b,
           token: 'hold',
@@ -163,13 +169,17 @@
           isChordAttack: false,
           isStopHit: false,
           isStopSilence: Boolean(current && activeStopMode),
-          isAnticipated: false
+          isAnticipated: false,
+          dynamic: dyn,
+          isAccent: dyn === 'accent',
+          isSoft: dyn === 'soft'
         });
       } else {
         const parsed = Chords.parseChord(token, songKey);
         if (parsed.valid && parsed.type === 'chord') {
           current = parsed;
           activeStopMode = Boolean(parsed.stopTime);
+          activeDynamic = parsed.dynamic || 'normal';
           resolved.push({
             beat: b,
             token: parsed.tokenSymbol || parsed.symbol,
@@ -177,11 +187,15 @@
             isChordAttack: true,
             isStopHit: activeStopMode,
             isStopSilence: false,
-            isAnticipated: Boolean(parsed.anticipate)
+            isAnticipated: Boolean(parsed.anticipate),
+            dynamic: activeDynamic,
+            isAccent: activeDynamic === 'accent',
+            isSoft: activeDynamic === 'soft'
           });
         } else {
           current = null;
           activeStopMode = false;
+          activeDynamic = 'normal';
           resolved.push({
             beat: b,
             token: 'NC',
@@ -189,7 +203,10 @@
             isChordAttack: false,
             isStopHit: false,
             isStopSilence: false,
-            isAnticipated: false
+            isAnticipated: false,
+            dynamic: 'normal',
+            isAccent: false,
+            isSoft: false
           });
         }
       }
@@ -1417,12 +1434,169 @@
     return events;
   }
 
+  const DYNAMICS_PROFILES = {
+    soft:    { id: 'soft',    name: '柔和 (Soft)',     contrast: 0.72, baseScale: 0.88, accentBoost: 1.12, softCut: 0.64 },
+    natural: { id: 'natural', name: '自然 (Natural)',  contrast: 1.0,  baseScale: 1.0,  accentBoost: 1.22, softCut: 0.58 },
+    punchy:  { id: 'punchy',  name: '强律动 (Punchy)', contrast: 1.35, baseScale: 1.02, accentBoost: 1.32, softCut: 0.48 }
+  };
+
+  function clampVel(v, minV, maxV) {
+    return Math.max(minV, Math.min(maxV, Math.round(v * 1000) / 1000));
+  }
+
+  // Deterministic micro-humanization (±3.5%) so repeats feel alive without breaking test reproducibility
+  function microHumanFactor(barIndex, step, instIdx) {
+    const seed = ((barIndex + 1) * 37 + (step + 1) * 17 + instIdx * 13) % 19;
+    return 1 + ((seed - 9) / 9) * 0.035;
+  }
+
+  // Thin guitar/piano chord notes when playing softly ("和弦不弹满")
+  function thinChordNotesForDynamic(notes, instrument, tier, articulation, isExplicitSoft) {
+    if (!Array.isArray(notes) || notes.length <= 2) return notes;
+    if (tier === 'accent') return notes;
+
+    if (instrument === 'guitar') {
+      if (articulation === 'mute' || articulation === 'arp' || articulation === 'palmMute') {
+        return notes;
+      }
+      // Determine ascending pitch order while preserving strum direction at the end
+      const isUp = articulation === 'strumUp';
+      const sorted = notes.slice().sort((a, b) => a - b);
+
+      if (tier === 'soft') {
+        // Soft brush: play only top 2-3 treble strings (never slam all 6 strings)
+        const keepCount = isExplicitSoft ? Math.min(3, sorted.length) : (sorted.length >= 5 ? 3 : 2);
+        const topStrings = sorted.slice(-keepCount);
+        return isUp ? topStrings.reverse() : topStrings;
+      }
+      // Normal mid-bar strum: drop muddy lowest bass string if 5-6 strings
+      if (sorted.length >= 5) {
+        const midHigh = sorted.slice(1);
+        return isUp ? midHigh.reverse() : midHigh;
+      }
+      return notes;
+    }
+
+    if (instrument === 'piano') {
+      const sorted = notes.slice().sort((a, b) => a - b);
+      if (tier === 'soft') {
+        // Soft piano touch: drop left-hand bass & keep only top 2-3 upper guide tones
+        const keepCount = isExplicitSoft ? 2 : (sorted.length >= 4 ? 2 : Math.min(2, sorted.length));
+        return sorted.slice(-keepCount);
+      }
+      return notes;
+    }
+
+    return notes;
+  }
+
+  function applyBarDynamics(events, ctx, instType) {
+    if (!Array.isArray(events) || !events.length) return events;
+    const profile = DYNAMICS_PROFILES[ctx.dynamics] || DYNAMICS_PROFILES.natural;
+    const beatsPerBar = ctx.beatsPerBar || 4;
+    const barIdx = ctx.barIndexInSection || 0;
+    const instIdx = instType === 'piano' ? 1 : (instType === 'guitar' ? 2 : (instType === 'bass' ? 3 : 4));
+
+    const beatWeights4 = [1.08, 0.78, 0.92, 0.80];
+    const beatWeights3 = [1.10, 0.74, 0.80];
+    const beatWeights6 = [1.10, 0.68, 0.74, 0.94, 0.70, 0.76];
+    const beatWeights = beatsPerBar === 6 ? beatWeights6 : (beatsPerBar === 3 ? beatWeights3 : beatWeights4);
+
+    for (let i = 0; i < events.length; i++) {
+      const ev = events[i];
+      const step = Math.max(0, typeof ev.step === 'number' ? Math.floor(ev.step) : Math.round((ev.timeBeats || 0) * 4));
+      const beatIdx = Math.min(beatsPerBar - 1, Math.floor(step / 4));
+      const subStep = step % 4;
+      const rb = ctx.resolvedBeats && ctx.resolvedBeats[beatIdx];
+      const explicitDyn = rb ? (rb.dynamic || 'normal') : 'normal';
+      const isExplicitAccent = explicitDyn === 'accent';
+      const isExplicitSoft = explicitDyn === 'soft';
+
+      // Determine dynamic tier: 'accent' | 'normal' | 'soft'
+      let tier = 'normal';
+      if (isExplicitAccent) {
+        tier = 'accent';
+      } else if (isExplicitSoft) {
+        tier = 'soft';
+      } else if (instType === 'drums') {
+        const dt = ev.drumType;
+        if (dt === 'snare') {
+          const isBackbeat = (beatsPerBar === 4 && (beatIdx === 1 || beatIdx === 3) && subStep === 0)
+            || (beatsPerBar === 6 && beatIdx === 3 && subStep === 0);
+          tier = isBackbeat ? 'accent' : (subStep !== 0 ? 'soft' : 'normal');
+        } else if (dt === 'kick') {
+          tier = (beatIdx === 0 && subStep === 0) ? 'accent' : (subStep !== 0 ? 'soft' : 'normal');
+        } else if (dt === 'hihatClosed' || dt === 'ride') {
+          if (subStep !== 0) {
+            tier = 'soft';
+          } else if (beatIdx === 0 || (beatsPerBar === 4 && beatIdx === 2) || (beatsPerBar === 6 && beatIdx === 3)) {
+            tier = 'accent';
+          } else {
+            tier = 'normal';
+          }
+        }
+      } else {
+        // Melodic / harmonic instruments (piano, guitar, bass)
+        const isDownbeat = beatIdx === 0 && subStep === 0;
+        const isFreshChordAttack = Boolean(rb && rb.isChordAttack && subStep === 0);
+        if (isDownbeat) {
+          tier = 'accent';
+        } else if (subStep === 1 || subStep === 3) {
+          tier = 'soft';
+        } else if (subStep === 2) {
+          // Off-beat 8th note: soft brush unless it's an anticipated chord push or funk/jazz accent
+          const isPush = Boolean(rb && rb.isAnticipated);
+          tier = isPush ? 'normal' : 'soft';
+        } else if (isFreshChordAttack && (beatIdx === 2 || (beatsPerBar === 6 && beatIdx === 3))) {
+          tier = 'normal';
+        } else if (beatIdx === 1 || beatIdx === 3) {
+          // On-beat weak beats: normal (or soft in 'soft' profile / ballad)
+          tier = (ctx.dynamics === 'soft' && instType !== 'bass') ? 'soft' : 'normal';
+        }
+      }
+
+      // Compute velocity multiplier from metric weight + tier + profile contrast
+      const metricW = beatWeights[beatIdx] !== undefined ? beatWeights[beatIdx] : 0.85;
+      const metricDelta = (metricW - 1) * profile.contrast;
+      let mult = (1 + metricDelta) * profile.baseScale;
+
+      if (tier === 'accent') {
+        mult *= isExplicitAccent ? (profile.accentBoost * 1.06) : profile.accentBoost;
+      } else if (tier === 'soft') {
+        mult *= isExplicitSoft ? (profile.softCut * 0.88) : profile.softCut;
+      }
+
+      // Extra hi-hat breathing separation on off-beats
+      if (instType === 'drums' && (ev.drumType === 'hihatClosed' || ev.drumType === 'ride') && subStep !== 0) {
+        mult *= 0.82;
+      }
+
+      mult *= microHumanFactor(barIdx, step, instIdx);
+
+      const baseVel = typeof ev.velocity === 'number' ? ev.velocity : 0.65;
+      ev.velocity = clampVel(baseVel * mult, 0.16, 0.98);
+      ev.dynamicTier = tier;
+
+      // Apply partial-chord thinning for guitar and piano
+      if ((instType === 'guitar' || instType === 'piano') && Array.isArray(ev.notes)) {
+        // Keep beat 0 downbeat full unless explicitly marked ~soft
+        const allowNormalThin = !(beatIdx === 0 && subStep === 0) || isExplicitSoft;
+        if (tier === 'soft' || (tier === 'normal' && allowNormalThin)) {
+          ev.notes = thinChordNotesForDynamic(ev.notes, instType, tier, ev.articulation, isExplicitSoft);
+        }
+      }
+    }
+
+    return events;
+  }
+
   // Generate bar events for a single bar
   function generateBarEvents(barData, context) {
     const beatsPerBar = context.beatsPerBar || 4;
     const songKey = context.songKey || { root: 'C', mode: 'major' };
     const genre = context.genre || 'rock';
     const complexity = Math.min(5, Math.max(1, context.complexity || 3));
+    const dynamics = DYNAMICS_PROFILES[context.dynamics] ? context.dynamics : 'natural';
 
     const { resolved, exitChord } = resolveBarBeats(barData, beatsPerBar, songKey, context.carryChord);
     const hasChordsInBar = resolved.some((rb) => rb.chord !== null);
@@ -1434,6 +1608,7 @@
       genre,
       keysVoice: context.keysVoice || 'piano',
       swingAmount: context.swingAmount !== undefined ? context.swingAmount : 'auto',
+      dynamics,
       complexity,
       section: context.section || 'main',
       barIndexInSection: context.barIndexInSection || 0,
@@ -1448,6 +1623,11 @@
     const guitarEvents = generateGuitarBar(ctx);
     const bassEvents = generateBassBar(ctx);
     const drumsEvents = generateDrumsBar(ctx);
+
+    applyBarDynamics(pianoRes.events, ctx, 'piano');
+    applyBarDynamics(guitarEvents, ctx, 'guitar');
+    applyBarDynamics(bassEvents, ctx, 'bass');
+    applyBarDynamics(drumsEvents, ctx, 'drums');
 
     return {
       resolvedBeats: resolved,
@@ -1468,6 +1648,7 @@
     const genre = state.genre || 'rock';
     const keysVoice = state.keysVoice || 'piano';
     const swingAmount = state.swingAmount !== undefined ? state.swingAmount : 'auto';
+    const dynamics = DYNAMICS_PROFILES[state.dynamics] ? state.dynamics : 'natural';
     const complexity = Math.min(5, Math.max(1, state.complexity || 3));
 
     const sectionsOut = {
@@ -1534,6 +1715,7 @@
           genre,
           keysVoice,
           swingAmount,
+          dynamics,
           complexity: spec.complexity,
           section: secName,
           barIndexInSection: spec.barInSection,
@@ -1566,6 +1748,7 @@
       genre,
       keysVoice,
       swingAmount,
+      dynamics,
       complexity,
       beatsPerBar,
       activeSectionNames,
@@ -1577,9 +1760,11 @@
     GENRES,
     KEY_VOICES,
     COMPLEXITY_LEVELS,
+    DYNAMICS_PROFILES,
     resolveSwingOffset,
     stepToTimeBeats,
     resolveBarBeats,
+    thinChordNotesForDynamic,
     generateBarEvents,
     generateTimelineEvents
   };

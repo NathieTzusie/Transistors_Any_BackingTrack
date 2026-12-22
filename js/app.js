@@ -13,6 +13,7 @@
     genre: 'rock',
     keysVoice: 'piano',
     swingAmount: 'auto',
+    dynamics: 'natural',
     complexity: 3,
     songKey: { root: 'A', mode: 'minor' },
     introEnabled: true,
@@ -99,7 +100,7 @@
       'btn-bars-dec', 'btn-bars-inc', 'main-bars-val', 'time-sig',
       'key-root', 'key-mode', 'auto-transpose-toggle', 'key-transpose-banner',
       'transpose-banner-msg', 'transpose-banner-preview', 'btn-confirm-transpose',
-      'btn-confirm-transpose-auto', 'btn-cancel-transpose', 'genre-select', 'swing-select', 'keys-voice-select', 'complexity-pills',
+      'btn-confirm-transpose-auto', 'btn-cancel-transpose', 'genre-select', 'swing-select', 'dynamics-select', 'keys-voice-select', 'complexity-pills',
       'intro-toggle', 'intro-bars', 'outro-toggle', 'outro-bars',
       'live-position-badge', 'live-complexity-tag', 'live-chord-symbol',
       'live-beat-dots', 'next-chord-symbol', 'live-scale-name', 'live-chord-tones',
@@ -107,7 +108,7 @@
       'fretboard-scale-caption', 'fretboard-container',
       'timeline-summary-badge', 'timeline-viewport', 'timeline-canvas',
       'timeline-playhead', 'timeline-rows',
-      'palette-mode-switch', 'palette-target-badge', 'palette-step-switch', 'palette-root-tabs', 'palette-chips',
+      'palette-mode-switch', 'palette-target-badge', 'btn-cycle-slot-dyn', 'palette-step-switch', 'palette-root-tabs', 'palette-chips',
       'btn-dsl-ir', 'btn-dsl-help', 'dsl-help-box', 'dsl-input',
       'btn-apply-dsl', 'btn-sync-dsl', 'dsl-status', 'dsl-ir-preview',
       'studio-toast'
@@ -441,6 +442,7 @@
       genre: state.genre,
       keysVoice: state.keysVoice,
       swingAmount: state.swingAmount,
+      dynamics: state.dynamics,
       complexity: state.complexity,
       songKey: { root: state.songKey.root, mode: state.songKey.mode },
       introEnabled: state.introEnabled,
@@ -482,6 +484,7 @@
       state.genre = userSaved.genre;
       state.keysVoice = userSaved.keysVoice || 'piano';
       state.swingAmount = userSaved.swingAmount !== undefined ? userSaved.swingAmount : 'auto';
+      state.dynamics = userSaved.dynamics || 'natural';
       state.complexity = userSaved.complexity;
       state.songKey = Object.assign({}, userSaved.songKey);
       state.introEnabled = userSaved.introEnabled;
@@ -526,6 +529,7 @@
     state.genre = preset.genre;
     state.keysVoice = preset.keysVoice || 'piano';
     state.swingAmount = preset.swingAmount !== undefined ? preset.swingAmount : 'auto';
+    state.dynamics = preset.dynamics || 'natural';
     state.complexity = preset.complexity;
     state.songKey = Object.assign({}, preset.songKey);
     state.introEnabled = preset.introEnabled;
@@ -570,6 +574,9 @@
     el['genre-select'].value = state.genre;
     if (el['swing-select']) {
       el['swing-select'].value = state.swingAmount === 'auto' ? 'auto' : String(state.swingAmount);
+    }
+    if (el['dynamics-select']) {
+      el['dynamics-select'].value = state.dynamics || 'natural';
     }
     if (el['keys-voice-select']) {
       el['keys-voice-select'].value = state.keysVoice || 'piano';
@@ -1668,7 +1675,9 @@
           pillClass = 'is-attack'
             + (displaySym.length >= 5 ? ' is-long' : '')
             + (rb.isStopHit ? ' is-stoptime' : '')
-            + (rb.isAnticipated ? ' is-anticipate' : '');
+            + (rb.isAnticipated ? ' is-anticipate' : '')
+            + (rb.isAccent ? ' is-accent' : '')
+            + (rb.isSoft ? ' is-soft' : '');
           pillLabel = displaySym;
           draggableAttr = `draggable="true" data-drag-chord="${escapeAttr(displaySym)}"`;
           clearBtn = `<button type="button" class="chord-pill-clear" data-clear-beat="1" title="清除该拍和弦">×</button>`;
@@ -1947,20 +1956,60 @@
     });
   }
 
+  function getSelectedChordBeatTarget() {
+    const sel = state.selectedSlot || { section: 'main', barIndex: 0, beatIndex: 0 };
+    const barObj = sel.section === 'main'
+      ? (resolveMainEditTarget(sel.barIndex) || {}).bar
+      : state.sections[sel.section]?.[sel.barIndex];
+    if (!barObj || !Array.isArray(barObj.beats)) return null;
+
+    // Use the selected beat if it has an explicit chord; otherwise fall back to the nearest earlier chord attack in the bar
+    for (let b = sel.beatIndex; b >= 0; b--) {
+      const tok = barObj.beats[b];
+      if (!tok || tok === 'hold') continue;
+      if (tok === 'NC') return null;
+      const parsed = Chords.parseChord(tok, state.songKey);
+      if (parsed.valid && parsed.type === 'chord') {
+        return { section: sel.section, barIndex: sel.barIndex, beatIndex: b, token: tok, parsed };
+      }
+      return null;
+    }
+    return null;
+  }
+
   function updatePaletteTargetBadge() {
     const badge = el['palette-target-badge'];
-    if (!badge) return;
-    const sel = state.selectedSlot || { section: 'main', barIndex: 0, beatIndex: 0 };
-    const isMulti = SongForm && state.songForm && SongForm.isMultiForm(state.songForm);
-    const spec = (sel.section === 'main' && isMulti) ? state.expandedMainSpecs[sel.barIndex] : null;
-    const secLabel = sel.section === 'intro'
-      ? 'INTRO'
-      : (sel.section === 'outro' ? 'OUTRO' : (spec ? `${spec.sectionId}段` : 'MAIN'));
-    const barNum = spec ? (spec.barInSection + 1) : (sel.barIndex + 1);
-    const posStr = state.paletteStepMode === 'bar'
-      ? `${secLabel} 第${barNum}小节 (整小节)`
-      : `${secLabel} ${barNum}.${sel.beatIndex + 1}`;
-    badge.textContent = `写入目标：${posStr}`;
+    if (badge) {
+      const sel = state.selectedSlot || { section: 'main', barIndex: 0, beatIndex: 0 };
+      const isMulti = SongForm && state.songForm && SongForm.isMultiForm(state.songForm);
+      const spec = (sel.section === 'main' && isMulti) ? state.expandedMainSpecs[sel.barIndex] : null;
+      const secLabel = sel.section === 'intro'
+        ? 'INTRO'
+        : (sel.section === 'outro' ? 'OUTRO' : (spec ? `${spec.sectionId}段` : 'MAIN'));
+      const barNum = spec ? (spec.barInSection + 1) : (sel.barIndex + 1);
+      const posStr = state.paletteStepMode === 'bar'
+        ? `${secLabel} 第${barNum}小节 (整小节)`
+        : `${secLabel} ${barNum}.${sel.beatIndex + 1}`;
+      badge.textContent = `写入目标：${posStr}`;
+    }
+
+    const dynBtn = el['btn-cycle-slot-dyn'];
+    if (dynBtn) {
+      const target = getSelectedChordBeatTarget();
+      dynBtn.disabled = !target;
+      dynBtn.classList.remove('is-accent', 'is-soft');
+      if (!target) {
+        dynBtn.textContent = '力度：—';
+      } else if (target.parsed.isAccent) {
+        dynBtn.textContent = '力度：> 重音';
+        dynBtn.classList.add('is-accent');
+      } else if (target.parsed.isSoft) {
+        dynBtn.textContent = '力度：~ 轻弹';
+        dynBtn.classList.add('is-soft');
+      } else {
+        dynBtn.textContent = '力度：常规';
+      }
+    }
   }
 
   function advanceSelectedSlot(stepByBar) {
@@ -2591,6 +2640,16 @@
         showToast(val === 'auto' ? '摇摆度：随风格自动' : `摇摆度已设为 ${val}%`);
       });
     }
+
+    if (el['dynamics-select']) {
+      el['dynamics-select'].addEventListener('change', (e) => {
+        const val = ['soft', 'natural', 'punchy'].includes(e.target.value) ? e.target.value : 'natural';
+        state.dynamics = val;
+        refreshArrangementAndTimeline();
+        const labelMap = { soft: '柔和（弱拍轻拂）', natural: '自然（标准乐手律动）', punchy: '强律动（宽强弱对比）' };
+        showToast(`轻重音动态：${labelMap[val]}`);
+      });
+    }
     if (el['keys-voice-select']) {
       el['keys-voice-select'].addEventListener('change', (e) => {
         const voice = e.target.value;
@@ -3171,6 +3230,24 @@
           btn.classList.add('active');
           updatePaletteTargetBadge();
         });
+      });
+    }
+
+    // Per-Slot Dynamic Cycle Button (normal -> > accent -> ~ soft -> normal)
+    if (el['btn-cycle-slot-dyn']) {
+      el['btn-cycle-slot-dyn'].addEventListener('click', () => {
+        const target = getSelectedChordBeatTarget();
+        if (!target) return;
+        const nextDyn = target.parsed.isAccent ? 'soft' : (target.parsed.isSoft ? 'normal' : 'accent');
+        const nextTok = Chords.setTokenDynamic(target.token, nextDyn, state.songKey);
+        if (nextTok && nextTok !== target.token) {
+          setChordAtBeat(target.section, target.barIndex, target.beatIndex, nextTok, false);
+          updatePaletteTargetBadge();
+          const desc = nextDyn === 'accent'
+            ? `${nextTok}（重音满弦）`
+            : (nextDyn === 'soft' ? `${nextTok}（轻弹减音）` : `${nextTok}（常规力度）`);
+          showToast(`已切换为 ${desc}`);
+        }
       });
     }
 
@@ -3826,6 +3903,7 @@
     state.genre = d.genre;
     state.keysVoice = d.keysVoice || 'piano';
     state.swingAmount = d.swingAmount !== undefined ? d.swingAmount : 'auto';
+    state.dynamics = d.dynamics || 'natural';
     state.complexity = d.complexity;
     state.songKey = Object.assign({}, d.songKey);
     state.introEnabled = d.introEnabled;

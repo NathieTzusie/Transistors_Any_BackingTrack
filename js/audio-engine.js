@@ -705,10 +705,18 @@
     if (isEp) {
       const epFilter = ctx.createBiquadFilter();
       epFilter.type = 'lowpass';
-      epFilter.frequency.value = 1850;
+      epFilter.frequency.value = Math.round(1050 + vel * 1550);
       epFilter.Q.value = 1.25;
       epFilter.connect(dest);
       epBus = epFilter;
+    } else if (vel < 0.78) {
+      // Velocity-to-timbre: soft piano touches are warmer/mellower; accented chords stay bright
+      const velLpf = ctx.createBiquadFilter();
+      velLpf.type = 'lowpass';
+      velLpf.frequency.value = Math.round(1350 + vel * 7200);
+      velLpf.Q.value = 0.65;
+      velLpf.connect(dest);
+      epBus = velLpf;
     }
 
     for (const midi of notes) {
@@ -765,9 +773,14 @@
       ? Math.min(0.14, Math.max(0.07, event.durationBeats * secPerBeat * 0.65))
       : Math.max(0.18, event.durationBeats * secPerBeat);
     const vel = Math.min(1, Math.max(0.1, event.velocity || 0.6));
+    const isUp = event.articulation === 'strumUp';
+    // Accented strums are tighter/snappier; soft brushes are looser/airier
+    const baseStagger = vel >= 0.76
+      ? (isUp ? 0.007 : 0.009)
+      : (vel <= 0.48 ? (isUp ? 0.015 : 0.021) : (isUp ? 0.010 : 0.014));
     const stagger = event.articulation === 'arp'
       ? 0
-      : (isPalmMute ? 0.005 : (event.articulation === 'strumUp' ? 0.010 : 0.014));
+      : (isPalmMute ? 0.005 : baseStagger);
     const perStringGain = ((isPalmMute ? 1.55 : 1.28) * vel) / Math.sqrt(Math.max(1, notes.length * 0.7));
 
     let targetNode = dest;
@@ -786,6 +799,14 @@
       thump.connect(lpf);
       lpf.connect(dest);
       targetNode = thump;
+    } else if (vel < 0.76) {
+      // Soft guitar brushes sound warmer and less bright than full accented strums
+      const velLpf = ctx.createBiquadFilter();
+      velLpf.type = 'lowpass';
+      velLpf.frequency.value = Math.round(1600 + vel * 7600);
+      velLpf.Q.value = 0.65;
+      velLpf.connect(dest);
+      targetNode = velLpf;
     }
 
     notes.forEach((midi, idx) => {

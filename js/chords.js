@@ -417,19 +417,25 @@
       return { valid: true, type: 'repeat', symbol: '%', raw };
     }
 
-    // Extract optional articulation markers: ! (Stop-Time break) and ^ (8th-note anticipation)
+    // Extract optional articulation markers: ! (Stop-Time break), ^ (8th-note anticipation), > (Accent), ~ (Soft/Partial)
     let anticipate = false;
     let stopTime = false;
+    let dynamic = 'normal'; // 'normal' | 'accent' | 'soft'
     let coreNorm = norm;
-    while (coreNorm.startsWith('^') || coreNorm.startsWith('!')) {
-      if (coreNorm[0] === '^') anticipate = true;
-      if (coreNorm[0] === '!') stopTime = true;
+    while (coreNorm.startsWith('^') || coreNorm.startsWith('!') || coreNorm.startsWith('>') || coreNorm.startsWith('~')) {
+      const ch = coreNorm[0];
+      if (ch === '^') anticipate = true;
+      else if (ch === '!') stopTime = true;
+      else if (ch === '>') dynamic = 'accent';
+      else if (ch === '~') dynamic = 'soft';
       coreNorm = coreNorm.slice(1);
     }
-    while (coreNorm.endsWith('!') || coreNorm.endsWith('^')) {
+    while (coreNorm.endsWith('!') || coreNorm.endsWith('^') || coreNorm.endsWith('>') || coreNorm.endsWith('~')) {
       const ch = coreNorm[coreNorm.length - 1];
       if (ch === '!') stopTime = true;
-      if (ch === '^') anticipate = true;
+      else if (ch === '^') anticipate = true;
+      else if (ch === '>') dynamic = 'accent';
+      else if (ch === '~') dynamic = 'soft';
       coreNorm = coreNorm.slice(0, -1);
     }
     if (!coreNorm) {
@@ -490,7 +496,8 @@
     const noteNames = intervals.map((iv) => pcToName(rootPc + iv, preferFlat));
 
     const canonicalSymbol = rootName + qDef.label + (bassName ? '/' + bassName : '');
-    const tokenSymbol = (anticipate ? '^' : '') + canonicalSymbol + (stopTime ? '!' : '');
+    const dynPrefix = dynamic === 'accent' ? '>' : (dynamic === 'soft' ? '~' : '');
+    const tokenSymbol = dynPrefix + (anticipate ? '^' : '') + canonicalSymbol + (stopTime ? '!' : '');
 
     const result = {
       valid: true,
@@ -500,6 +507,9 @@
       tokenSymbol,
       stopTime,
       anticipate,
+      dynamic,
+      isAccent: dynamic === 'accent',
+      isSoft: dynamic === 'soft',
       rootName,
       rootPc,
       bassName: bassName || rootName,
@@ -1504,7 +1514,18 @@
     const bassSuffix = parsed.hasSlashBass && newBassPc !== null
       ? '/' + pcToName(newBassPc, preferFlat)
       : '';
-    return (parsed.anticipate ? '^' : '') + rootName + qDef.label + bassSuffix + (parsed.stopTime ? '!' : '');
+    const dynPrefix = parsed.isAccent ? '>' : (parsed.isSoft ? '~' : '');
+    return dynPrefix + (parsed.anticipate ? '^' : '') + rootName + qDef.label + bassSuffix + (parsed.stopTime ? '!' : '');
+  }
+
+  function setTokenDynamic(rawToken, targetDynamic, songKey) {
+    if (!rawToken || rawToken === 'NC' || rawToken === 'hold' || rawToken === '.' || rawToken === '%') {
+      return rawToken;
+    }
+    const parsed = parseChord(rawToken, songKey);
+    if (!parsed.valid || parsed.type !== 'chord') return rawToken;
+    const dyn = targetDynamic === 'accent' ? '>' : (targetDynamic === 'soft' ? '~' : '');
+    return dyn + (parsed.anticipate ? '^' : '') + parsed.symbol + (parsed.stopTime ? '!' : '');
   }
 
   function transposeSections(sections, fromKey, toKey) {
@@ -1544,6 +1565,7 @@
     pcToName,
     keyPrefersFlat,
     parseChord,
+    setTokenDynamic,
     transposeChordToken,
     transposeSections,
     buildPianoVoicing,
