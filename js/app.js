@@ -5,6 +5,7 @@
 
   const MAX_MAIN_BARS = 16;
   const CAPTURE_PROFILE_KEY = 'transistor_backing_capture_profile_v1';
+  const INSTRUMENT_MODE_KEY = 'transistor_backing_instrument_mode_v1';
 
   function loadSavedCaptureProfile() {
     try {
@@ -15,9 +16,19 @@
     }
   }
 
+  function loadSavedInstrumentMode() {
+    try {
+      const v = typeof localStorage !== 'undefined' ? localStorage.getItem(INSTRUMENT_MODE_KEY) : null;
+      return (v === 'bass4' || v === 'bass5') ? v : 'guitar';
+    } catch (_) {
+      return 'guitar';
+    }
+  }
+
   // Application State
   const state = {
     workspaceMode: WorkspaceModes ? WorkspaceModes.loadSavedMode() : 'create',
+    instrumentMode: loadSavedInstrumentMode(),
     bpm: 108,
     beatsPerBar: 4,
     genre: 'rock',
@@ -74,6 +85,11 @@
     pendingTranspose: null
   };
 
+  function isBassMode(m) {
+    const x = m || state.instrumentMode;
+    return x === 'bass4' || x === 'bass5';
+  }
+
   let compiledTimeline = null;
   let lastDSLIR = null;
   let rafId = null;
@@ -89,6 +105,8 @@
   const rig = GuitarRig ? GuitarRig.createRig(() => engine.getContext()) : null;
   const recorder = (Recorder && rig) ? Recorder.createRecorder(engine, rig) : null;
   let syncTakeUIRef = null;
+  let syncRigSelectsRef = null;
+  let prevBackingBassMuted = null;
   const earSession = EarTrainer ? EarTrainer.createSession() : null;
   const rhythmSession = RhythmCoach ? RhythmCoach.createSession({ detectionMode: 'full', latencyOffsetMs: 0 }) : null;
   let rhythmDetectorHandle = null;
@@ -111,6 +129,7 @@
   const el = {};
   function cacheElements() {
     const ids = [
+      'instrument-mode-select', 'brand-sub-text', 'solo-stream-title',
       'workspace-mode-tabs', 'mode-panel-create', 'mode-panel-solo', 'mode-panel-speed', 'mode-panel-ear', 'mode-panel-rhythm',
       'rhythm-section-status', 'rhythm-detector-badge', 'rhythm-ab-start', 'rhythm-ab-end', 'btn-rhythm-ab-clear',
       'btn-rhythm-mute-backing-gtr', 'rhythm-chord-strip', 'btn-rhythm-input', 'rhythm-capture-profile',
@@ -2311,7 +2330,8 @@
           songKey: state.songKey,
           scaleMode: state.scaleMode,
           positionId: state.fretPosition,
-          cagedShape: state.cagedShape
+          cagedShape: isBassMode() ? 'off' : state.cagedShape,
+          instrument: state.instrumentMode
         });
         if (rendered) {
           const filterSuffix = rendered.filter && rendered.filter.active ? ` · 锁定 ${rendered.filter.label}` : '';
@@ -3485,6 +3505,7 @@
         el['rig-cab-select'].value = cur.cabId;
       }
     };
+    syncRigSelectsRef = renderRigLists;
 
     const syncRigStatusUI = (st) => {
       const status = st || rig.getStatus();
@@ -4066,10 +4087,12 @@
       const sensitivity = (el['tab-sensitivity-select'] && el['tab-sensitivity-select'].value) || 'medium';
       const preferredZone = resolvePreferredTabZone();
 
+      const activeInst = (take && take.instrumentMode) || state.instrumentMode;
       const res = SoloTranscriber.transcribeTake(take, {
         quantizeMode,
         sensitivity,
-        preferredZone
+        preferredZone,
+        instrument: activeInst
       }, Chords);
       lastSoloTabResult = res;
 
@@ -4130,6 +4153,8 @@
       el['btn-tab-export-solo-midi'].addEventListener('click', () => {
         if (!MidiExport || !lastSoloTabResult || !lastSoloTabResult.notes.length) return;
         const take = recorder.getLastTake();
+        const activeInst = (take && take.instrumentMode) || state.instrumentMode;
+        const bassTake = isBassMode(activeInst);
         const stamp = Recorder && typeof Recorder.formatTakeTimestamp === 'function'
           ? Recorder.formatTakeTimestamp(take && take.recordedAt)
           : String(Date.now());
@@ -4137,11 +4162,12 @@
           bpm: lastSoloTabResult.bpm,
           beatsPerBar: lastSoloTabResult.beatsPerBar,
           soloNotes: lastSoloTabResult.notes,
-          name: `Solo Take ${stamp}`
+          soloInstrument: activeInst,
+          name: bassTake ? `Bass Take ${stamp}` : `Solo Take ${stamp}`
         });
-        const filename = `solo-midi-${stamp}.mid`;
+        const filename = `${bassTake ? 'bass' : 'solo'}-midi-${stamp}.mid`;
         triggerBinaryDownload(bytes, 'audio/midi', filename);
-        showToast(`已导出电吉他 Solo MIDI：${filename}`);
+        showToast(`已导出${bassTake ? '贝斯' : '电吉他 Solo'} MIDI：${filename}`);
       });
     }
 
@@ -4149,25 +4175,31 @@
       el['btn-tab-export-full-midi'].addEventListener('click', () => {
         if (!MidiExport || !lastSoloTabResult || !lastSoloTabResult.notes.length) return;
         const take = recorder.getLastTake();
+        const activeInst = (take && take.instrumentMode) || state.instrumentMode;
+        const bassTake = isBassMode(activeInst);
         const stamp = Recorder && typeof Recorder.formatTakeTimestamp === 'function'
           ? Recorder.formatTakeTimestamp(take && take.recordedAt)
           : String(Date.now());
         const bytes = MidiExport.exportTimelineToMidiBytes(state, compiledTimeline, {
-          soloNotes: lastSoloTabResult.notes
+          soloNotes: lastSoloTabResult.notes,
+          soloInstrument: activeInst
         });
-        const filename = `solo-fullmix-${stamp}.mid`;
+        const filename = `${bassTake ? 'bass' : 'solo'}-fullmix-${stamp}.mid`;
         triggerBinaryDownload(bytes, 'audio/midi', filename);
-        showToast(`已导出伴奏+Solo 完整多轨 MIDI：${filename}`);
+        showToast(`已导出伴奏+${bassTake ? '贝斯' : 'Solo'} 完整多轨 MIDI：${filename}`);
       });
     }
 
     if (el['btn-tab-copy-ascii']) {
       el['btn-tab-copy-ascii'].addEventListener('click', async () => {
         if (!lastSoloTabResult || !lastSoloTabResult.ascii) return;
+        const take = recorder.getLastTake();
+        const activeInst = (take && take.instrumentMode) || state.instrumentMode;
+        const lineCount = activeInst === 'bass4' ? 4 : (activeInst === 'bass5' ? 5 : 6);
         try {
           if (navigator.clipboard && navigator.clipboard.writeText) {
             await navigator.clipboard.writeText(lastSoloTabResult.ascii);
-            showToast('已复制 6 线谱 ASCII TAB 到剪贴板');
+            showToast(`已复制 ${lineCount} 线谱 ASCII TAB 到剪贴板`);
           } else {
             showToast('当前环境不支持自动复制，请直接打印或导出 MIDI');
           }
@@ -4336,6 +4368,92 @@
     }
   }
 
+  function refreshTunerPresetsForInstrument(mode) {
+    if (!Tuner || !el['tuner-preset-select']) return;
+    const list = typeof Tuner.getPresetsForInstrument === 'function'
+      ? Tuner.getPresetsForInstrument(mode)
+      : Tuner.TUNING_PRESETS;
+    el['tuner-preset-select'].innerHTML = list
+      .map((p) => `<option value="${escapeAttr(p.id)}">${escapeHtml(p.label)}</option>`)
+      .join('');
+    if (!list.some((p) => p.id === state.tunerPresetId) && list.length) {
+      state.tunerPresetId = list[0].id;
+    }
+    state.tunerLockedStringIdx = null;
+    el['tuner-preset-select'].value = state.tunerPresetId;
+    renderTunerStringPegs(null);
+  }
+
+  function setInstrumentMode(mode, opts) {
+    const next = (mode === 'bass4' || mode === 'bass5') ? mode : 'guitar';
+    const wasBass = isBassMode(state.instrumentMode);
+    const nowBass = isBassMode(next);
+    const isInitial = Boolean(opts && opts.initial);
+    state.instrumentMode = next;
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(INSTRUMENT_MODE_KEY, next);
+    } catch (_) {}
+
+    // Auto-mute backing bass when entering Bass mode, restore on exit to Guitar
+    if (nowBass && (!wasBass || isInitial)) {
+      if (prevBackingBassMuted === null) {
+        prevBackingBassMuted = Boolean(engine.getMixerState().bass.muted);
+      }
+      engine.setMixerChannel('bass', { muted: true });
+      syncMixerUIFromEngine();
+    } else if (!nowBass && wasBass) {
+      if (prevBackingBassMuted !== null) {
+        engine.setMixerChannel('bass', { muted: prevBackingBassMuted });
+        prevBackingBassMuted = null;
+        syncMixerUIFromEngine();
+      }
+    }
+
+    if (rig && typeof rig.setInstrumentMode === 'function') {
+      rig.setInstrumentMode(next);
+    }
+    if (syncRigSelectsRef) syncRigSelectsRef();
+
+    if (el.studioShell) {
+      el.studioShell.classList.toggle('is-bass-mode', nowBass);
+    }
+    if (el['instrument-mode-select']) {
+      el['instrument-mode-select'].value = next;
+    }
+    if (el['brand-sub-text']) {
+      el['brand-sub-text'].textContent = next === 'bass4'
+        ? '4弦贝斯伴奏与律动工作站'
+        : (next === 'bass5' ? '5弦贝斯伴奏与律动工作站' : '电吉他 Solo 伴奏工作站');
+    }
+    if (el['solo-stream-title']) {
+      el['solo-stream-title'].textContent = nowBass ? 'Bass 视奏和弦谱' : 'Solo 视奏和弦谱';
+    }
+
+    refreshTunerPresetsForInstrument(next);
+
+    if (el['caged-shape-group']) {
+      el['caged-shape-group'].classList.toggle('hidden', nowBass);
+    }
+    if (nowBass && state.cagedShape !== 'off') {
+      state.cagedShape = 'off';
+      syncFretboardFilterUI();
+    }
+
+    livePrevPos = null;
+    livePrevPosTimeMs = 0;
+    liveNoteTrail = [];
+    renderLiveNoteTrail();
+    lastVisualChordKey = '';
+    updateSoloStageDisplay(engine.isPlaying() ? engine.getVisualPosition() : null);
+
+    if (!(opts && opts.silent)) {
+      const label = next === 'bass4' ? '4弦贝斯 (EADG)' : (next === 'bass5' ? '5弦贝斯 (BEADG)' : '吉他 (6弦)');
+      showToast(nowBass
+        ? `已切换至「${label}」· 已自动静音伴奏贝斯与 CAGED`
+        : `已切换至「${label}」· 已恢复伴奏贝斯与 6 弦指板`);
+    }
+  }
+
   function startTunerLoop() {
     if (tunerRafId || !state.tunerOpen || !Tuner || !PitchAnalyzer) return;
     const tick = () => {
@@ -4345,7 +4463,7 @@
       }
       const analyzer = ensureLiveAnalyzer();
       if (analyzer) {
-        const pitch = analyzer.readPitchFrame(state.captureProfile, state.tunerA4Hz);
+        const pitch = analyzer.readPitchFrame(state.captureProfile, state.tunerA4Hz, state.instrumentMode);
         const ev = Tuner.evaluateTuning(pitch, {
           mode: state.tunerMode,
           tuningId: state.tunerPresetId,
@@ -4362,16 +4480,10 @@
   function bindTunerControls() {
     if (!Tuner || !el['btn-toggle-tuner'] || !el['global-tuner-drawer']) return;
 
-    if (el['tuner-preset-select']) {
-      el['tuner-preset-select'].innerHTML = Tuner.TUNING_PRESETS
-        .map((p) => `<option value="${escapeAttr(p.id)}">${escapeHtml(p.label)}</option>`)
-        .join('');
-      el['tuner-preset-select'].value = state.tunerPresetId;
-    }
+    refreshTunerPresetsForInstrument(state.instrumentMode);
     if (el['tuner-capture-profile']) {
       el['tuner-capture-profile'].value = state.captureProfile;
     }
-    renderTunerStringPegs(null);
 
     el['btn-toggle-tuner'].addEventListener('click', () => {
       state.tunerOpen = !state.tunerOpen;
@@ -4617,19 +4729,20 @@
       }
       const analyzer = ensureLiveAnalyzer();
       if (analyzer && Fretboard) {
-        const pitch = analyzer.readPitchFrame(state.captureProfile, state.tunerA4Hz);
+        const pitch = analyzer.readPitchFrame(state.captureProfile, state.tunerA4Hz, state.instrumentMode);
         const nowMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
         if (pitch && pitch.detected) {
           const filter = Fretboard.resolveFretFilter({
             positionId: state.fretPosition,
-            cagedShape: state.cagedShape,
+            cagedShape: isBassMode() ? 'off' : state.cagedShape,
             songKey: state.songKey
           });
           const prevPos = (livePrevPos && (nowMs - livePrevPosTimeMs) < 2500) ? livePrevPos : null;
           const positions = Fretboard.resolveLiveNotePositions(pitch.midi, {
             filterWindows: filter.active ? filter.windows : null,
             prevPosition: prevPos,
-            showAllEquivalents: state.livePitchEquivalents
+            showAllEquivalents: state.livePitchEquivalents,
+            instrument: state.instrumentMode
           });
           if (positions.primary) {
             livePrevPos = positions.primary;
@@ -5302,6 +5415,11 @@
     bindTunerControls();
     bindLivePitchControls();
     bindRhythmControls();
+    if (el['instrument-mode-select']) {
+      el['instrument-mode-select'].addEventListener('change', (e) => {
+        setInstrumentMode(e.target.value);
+      });
+    }
     const loadedFromHash = tryLoadFromUrlHash();
     if (!loadedFromHash) {
       loadPreset('rock-am');
@@ -5311,6 +5429,7 @@
     syncLoopRangeDropdowns();
     syncFretboardFilterUI();
     syncSpeedTrainerUI();
+    setInstrumentMode(state.instrumentMode, { silent: true, initial: true });
     setWorkspaceMode(state.workspaceMode);
     if (globalThis.addEventListener) {
       globalThis.addEventListener('hashchange', () => {

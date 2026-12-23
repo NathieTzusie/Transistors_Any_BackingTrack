@@ -15,6 +15,7 @@
     { id: 'celestion', name: 'Celestion G12 Vintage', url: 'models/irs/celestion.wav' },
     { id: 'eminence',  name: 'Eminence Governor',     url: 'models/irs/eminence.wav' },
     { id: 'mesa',      name: 'Mesa 4x12 Oversized',   url: 'models/irs/mesa.wav' },
+    { id: 'bass810',   name: 'Ampeg 8x10 Bass Cab',   url: null },
     { id: 'none',      name: '无箱体 (Cab Bypass)',    url: null }
   ];
 
@@ -196,6 +197,91 @@
     return out;
   }
 
+  // Generate a warm plucked finger-bass DI groove in the song key (supports bass4 & bass5)
+  function synthesizeDemoBassDiSamples(sampleRate, opts) {
+    const sr = Math.max(8000, Math.round(Number(sampleRate) || 48000));
+    const options = opts || {};
+    const songKey = options.songKey || { root: 'A', mode: 'minor' };
+    const bpm = Math.max(50, Math.min(220, Number(options.bpm) || 100));
+    const is5 = options.instrument === 'bass5';
+    const minMidi = is5 ? 23 : 28; // B0 (23) or E1 (28)
+    const secPerBeat = 60 / bpm;
+    const durationSec = Math.max(3.6, Math.min(6.4, options.durationSec || Math.max(4.2, secPerBeat * 8)));
+    const totalFrames = Math.floor(sr * durationSec);
+    const out = new Float32Array(totalFrames);
+
+    const keyPc = Math.max(0, Chords.parseNoteName(songKey.root || 'A'));
+    // Root placed comfortably in bass octave (E1..D#2, or down to B0 on 5-string)
+    let rootMidi = 28 + ((keyPc - 4 + 12) % 12);
+    if (is5 && rootMidi >= 35) rootMidi -= 12; // pull B/C/D down to low B-string range if bass5
+    const isMinor = songKey.mode !== 'major';
+    const intervals = isMinor
+      ? [0, 0, 7, 12, 10, 7, 3, 5]
+      : [0, 0, 7, 12, 9, 7, 4, 5];
+    const pattern = [
+      { beat: 0.0, dur: 0.9, ivIdx: 0, vel: 0.95 },
+      { beat: 1.0, dur: 0.45, ivIdx: 1, vel: 0.78 },
+      { beat: 1.5, dur: 0.45, ivIdx: 2, vel: 0.85 },
+      { beat: 2.0, dur: 0.9, ivIdx: 3, vel: 0.92 },
+      { beat: 3.0, dur: 0.45, ivIdx: 4, vel: 0.84 },
+      { beat: 3.5, dur: 0.45, ivIdx: 5, vel: 0.82 },
+      { beat: 4.0, dur: 0.9, ivIdx: 0, vel: 0.95 },
+      { beat: 5.0, dur: 0.45, ivIdx: 6, vel: 0.86 },
+      { beat: 5.5, dur: 0.45, ivIdx: 7, vel: 0.86 },
+      { beat: 6.0, dur: 1.2, ivIdx: 2, vel: 0.90 },
+      { beat: 7.25, dur: 0.7, ivIdx: 0, vel: 0.88 }
+    ];
+
+    let seed = 0x72c91a3f;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return (seed / 0xffffffff) * 2 - 1;
+    };
+
+    for (const note of pattern) {
+      const startFrame = Math.floor(note.beat * secPerBeat * sr);
+      if (startFrame >= totalFrames) continue;
+      const len = Math.min(totalFrames - startFrame, Math.floor((note.dur + 0.35) * secPerBeat * sr));
+      let m = rootMidi + intervals[note.ivIdx];
+      while (m < minMidi) m += 12;
+      const freq = midiToFreq(m);
+      const delayLen = Math.max(12, Math.round(sr / freq));
+      const ring = new Float32Array(delayLen);
+
+      let lp = 0;
+      for (let i = 0; i < delayLen; i++) {
+        lp = lp * 0.72 + rand() * 0.28;
+        ring[i] = (Math.sin((2 * Math.PI * i) / delayLen) * 0.65 + Math.sin((4 * Math.PI * i) / delayLen) * 0.22 + lp * 0.28) * note.vel;
+      }
+
+      let ptr = 0;
+      let prev = 0;
+      const damp = 0.9975;
+      for (let i = 0; i < len; i++) {
+        const nextPtr = (ptr + 1) % delayLen;
+        const val = (ring[ptr] * 0.56 + prev * 0.44) * damp;
+        prev = ring[ptr];
+        ring[ptr] = val;
+        ptr = nextPtr;
+        let env = 1;
+        const fade = Math.floor(sr * 0.06);
+        if (i > len - fade) env = (len - i) / Math.max(1, fade);
+        out[startFrame + i] += val * env;
+      }
+    }
+
+    let peak = 0;
+    for (let i = 0; i < totalFrames; i++) {
+      const a = Math.abs(out[i]);
+      if (a > peak) peak = a;
+    }
+    if (peak > 0.001) {
+      const scale = 0.58 / peak;
+      for (let i = 0; i < totalFrames; i++) out[i] *= scale;
+    }
+    return out;
+  }
+
   function createTubeShaperCurve(amount) {
     const samples = 2048;
     const curve = new Float32Array(samples);
@@ -241,7 +327,8 @@
     const profiles = {
       celestion: { f1: 112, d1: 260, g1: 0.22, f2: 430, d2: 340, g2: 0.14, f3: 2450, d3: 980, g3: 0.26, lpHz: 5200 },
       eminence:  { f1: 105, d1: 240, g1: 0.24, f2: 390, d2: 310, g2: 0.16, f3: 2150, d3: 880, g3: 0.22, lpHz: 4800 },
-      mesa:      { f1: 98,  d1: 220, g1: 0.28, f2: 460, d2: 360, g2: 0.11, f3: 2850, d3: 1050, g3: 0.24, lpHz: 5600 }
+      mesa:      { f1: 98,  d1: 220, g1: 0.28, f2: 460, d2: 360, g2: 0.11, f3: 2850, d3: 1050, g3: 0.24, lpHz: 5600 },
+      bass810:   { f1: 62,  d1: 180, g1: 0.32, f2: 210, d2: 260, g2: 0.20, f3: 1450, d3: 750, g3: 0.14, lpHz: 3400 }
     };
     const p = profiles[cabId] || profiles.celestion;
     const rc = 1 / (2 * Math.PI * p.lpHz);
@@ -352,6 +439,7 @@
       masterLevel: 0.85,
       monitorMode: 'wet', // 'wet' | 'diOnly'
       inputProfile: 'di', // 'di' | 'mic'
+      instrumentMode: 'guitar', // 'guitar' | 'bass4' | 'bass5'
       inputGainDb: 0
     };
 
@@ -940,6 +1028,44 @@
       };
     }
 
+    function setInstrumentMode(mode) {
+      const next = (mode === 'bass4' || mode === 'bass5') ? mode : 'guitar';
+      const isBass = next === 'bass4' || next === 'bass5';
+      params.instrumentMode = next;
+      if (ctx) {
+        const now = ctx.currentTime;
+        if (eqBass) eqBass.frequency.setTargetAtTime(isBass ? 60 : 120, now, 0.02);
+        if (eqMid) eqMid.frequency.setTargetAtTime(isBass ? 400 : 750, now, 0.02);
+        if (eqTreble) eqTreble.frequency.setTargetAtTime(isBass ? 2500 : 3200, now, 0.02);
+      }
+      if (isBass) {
+        if (params.ampId === 'deluxe' || params.ampId === 'dumble' || params.ampId === 'jcm800' || params.ampId === 'evh5153') {
+          params.ampId = 'bypass';
+          if (initialized) selectAmpModel('bypass', { silent: true }).catch(() => {});
+        }
+        if (params.cabId === 'celestion' || params.cabId === 'eminence' || params.cabId === 'mesa') {
+          params.cabId = 'bass810';
+          if (initialized) selectCabIr('bass810', { silent: true }).catch(() => {});
+        }
+      } else {
+        if (params.ampId === 'bypass') {
+          params.ampId = 'deluxe';
+          if (initialized) selectAmpModel('deluxe', { silent: true }).catch(() => {});
+        }
+        if (params.cabId === 'bass810') {
+          params.cabId = 'celestion';
+          if (initialized) selectCabIr('celestion', { silent: true }).catch(() => {});
+        }
+      }
+      notifyStatus();
+      return {
+        instrumentMode: params.instrumentMode,
+        ampId: params.ampId,
+        cabId: params.cabId,
+        eqFreqs: isBass ? { bass: 60, mid: 400, treble: 2500 } : { bass: 120, mid: 750, treble: 3200 }
+      };
+    }
+
     async function enumerateInputDevices() {
       if (!navigator || !navigator.mediaDevices || typeof navigator.mediaDevices.enumerateDevices !== 'function') {
         return [];
@@ -1138,6 +1264,7 @@
         cabId: params.cabId,
         monitorMode: params.monitorMode,
         inputProfile: params.inputProfile,
+        instrumentMode: params.instrumentMode,
         tunerMuted,
         latencyInfo: getLatencyInfo()
       };
@@ -1160,6 +1287,8 @@
       isTunerMuted: () => tunerMuted,
       setInputProfile,
       getInputProfile: () => params.inputProfile,
+      setInstrumentMode,
+      getInstrumentMode: () => params.instrumentMode,
       getAmpList: () => ampList.slice(),
       getCabList: () => cabList.slice(),
       selectAmpModel,
@@ -1195,6 +1324,7 @@
     irInBandGainDb,
     computeGateGain,
     synthesizeDemoDiSamples,
+    synthesizeDemoBassDiSamples,
     createFallbackCabIrBuffer,
     createRig
   };

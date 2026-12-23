@@ -275,13 +275,15 @@
 
     const extraSoloNotes = (arguments[2] && Array.isArray(arguments[2].soloNotes)) ? arguments[2].soloNotes : null;
     if (extraSoloNotes && extraSoloNotes.length) {
+      const soloInst = arguments[2] && arguments[2].soloInstrument;
+      const isBass = soloInst === 'bass4' || soloInst === 'bass5';
       const soloMapped = extraSoloNotes.map((n) => {
         const st = Math.max(0, (n.startBeats || 0) * ticksPerBeat);
         const dur = Math.max(0.08, n.durationBeats || 0.25) * ticksPerBeat;
         const vel = Math.max(24, Math.min(127, Math.round(n.velocity || 96)));
         return { pitch: n.midi, startTick: st, endTick: st + dur, velocity: vel };
       });
-      tracks.push(buildInstTrack('Electric Guitar Solo', 3, 29, 64, soloMapped));
+      tracks.push(buildInstTrack(isBass ? 'Electric Bass Solo' : 'Electric Guitar Solo', 3, isBass ? 33 : 29, 64, soloMapped));
     }
 
     const bytes = [0x4d, 0x54, 0x68, 0x64]; // "MThd"
@@ -303,7 +305,11 @@
     const is68 = beatsPerBar === 6;
     const ticksPerBeat = is68 ? PPQ / 2 : PPQ;
     const usPerQuarter = Math.round((is68 ? 120000000 : 60000000) / bpm);
-    const title = String(opts.name || 'Electric Guitar Solo');
+    const soloInst = opts.soloInstrument || opts.instrument || 'guitar';
+    const isBass = soloInst === 'bass4' || soloInst === 'bass5';
+    const defaultTrackName = isBass ? 'Electric Bass Solo' : 'Electric Guitar Solo';
+    const gmProgram = isBass ? 33 : 29; // GM 33: Electric Bass (Finger), GM 29: Overdriven Guitar
+    const title = String(opts.name || defaultTrackName);
 
     const conductorEvents = [
       { tick: 0, order: -3, bytes: makeMetaEvent(0x03, stringToUtf8Bytes(title)) },
@@ -327,10 +333,10 @@
     });
 
     const soloHead = [
-      { tick: 0, order: -3, bytes: makeMetaEvent(0x03, stringToUtf8Bytes('Electric Guitar Solo')) },
+      { tick: 0, order: -3, bytes: makeMetaEvent(0x03, stringToUtf8Bytes(defaultTrackName)) },
       { tick: 0, order: -2, bytes: [0xb0, 7, 108] },
       { tick: 0, order: -2, bytes: [0xb0, 10, 64] },
-      { tick: 0, order: -2, bytes: [0xc0, 29] } // GM 29: Overdriven Guitar
+      { tick: 0, order: -2, bytes: [0xc0, gmProgram] }
     ];
 
     const tracks = [

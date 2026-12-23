@@ -394,10 +394,18 @@
       await rig.ensureInitialized();
       if (ctx.state === 'suspended') await ctx.resume();
 
-      const diSamples = GuitarRig.synthesizeDemoDiSamples(ctx.sampleRate, {
-        songKey: state && state.songKey,
-        bpm: state && state.bpm
-      });
+      const instMode = (state && state.instrumentMode) || 'guitar';
+      const isBass = instMode === 'bass4' || instMode === 'bass5';
+      const diSamples = (isBass && typeof GuitarRig.synthesizeDemoBassDiSamples === 'function')
+        ? GuitarRig.synthesizeDemoBassDiSamples(ctx.sampleRate, {
+            songKey: state && state.songKey,
+            bpm: state && state.bpm,
+            instrument: instMode
+          })
+        : GuitarRig.synthesizeDemoDiSamples(ctx.sampleRate, {
+            songKey: state && state.songKey,
+            bpm: state && state.bpm
+          });
       const diBuffer = makeAudioBufferFromMono(ctx, diSamples, ctx.sampleRate);
       lastTake = {
         diChannel: diSamples,
@@ -413,8 +421,9 @@
         beatsPerBar: (state && state.beatsPerBar) || 4,
         songKey: state && state.songKey ? Object.assign({}, state.songKey) : { root: 'A', mode: 'minor' },
         barChords: extractBarChordsFromState(state),
+        instrumentMode: instMode,
         recordedAt: new Date(),
-        label: '内置示例 DI'
+        label: isBass ? '内置示例 Bass DI' : '内置示例 DI'
       };
 
       playReamp(onEnded);

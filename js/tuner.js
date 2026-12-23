@@ -5,10 +5,11 @@
     ? root.BackingTrack.PitchAnalyzer
     : require('./pitch-analyzer.js');
 
-  // Strings listed low-to-high (6 -> 1)
+  // Strings listed low-to-high
   const TUNING_PRESETS = [
     {
       id: 'standard',
+      instrument: 'guitar',
       label: 'Standard (EADGBE)',
       strings: [
         { num: 6, label: '6E', note: 'E2', midi: 40 },
@@ -21,6 +22,7 @@
     },
     {
       id: 'dropD',
+      instrument: 'guitar',
       label: 'Drop D (DADGBE)',
       strings: [
         { num: 6, label: '6D', note: 'D2', midi: 38 },
@@ -33,6 +35,7 @@
     },
     {
       id: 'ebStandard',
+      instrument: 'guitar',
       label: '降半音 (Eb Standard)',
       strings: [
         { num: 6, label: '6Eb', note: 'Eb2', midi: 39 },
@@ -45,6 +48,7 @@
     },
     {
       id: 'openG',
+      instrument: 'guitar',
       label: 'Open G (DGDGBD)',
       strings: [
         { num: 6, label: '6D', note: 'D2', midi: 38 },
@@ -57,6 +61,7 @@
     },
     {
       id: 'dadgad',
+      instrument: 'guitar',
       label: 'DADGAD',
       strings: [
         { num: 6, label: '6D', note: 'D2', midi: 38 },
@@ -66,11 +71,86 @@
         { num: 2, label: '2A', note: 'A3', midi: 57 },
         { num: 1, label: '1d', note: 'D4', midi: 62 }
       ]
+    },
+    // 4-string Bass presets
+    {
+      id: 'bass4-standard',
+      instrument: 'bass4',
+      label: '4弦 Standard (EADG)',
+      strings: [
+        { num: 4, label: '4E', note: 'E1', midi: 28 },
+        { num: 3, label: '3A', note: 'A1', midi: 33 },
+        { num: 2, label: '2D', note: 'D2', midi: 38 },
+        { num: 1, label: '1G', note: 'G2', midi: 43 }
+      ]
+    },
+    {
+      id: 'bass4-dropD',
+      instrument: 'bass4',
+      label: '4弦 Drop D (DADG)',
+      strings: [
+        { num: 4, label: '4D', note: 'D1', midi: 26 },
+        { num: 3, label: '3A', note: 'A1', midi: 33 },
+        { num: 2, label: '2D', note: 'D2', midi: 38 },
+        { num: 1, label: '1G', note: 'G2', midi: 43 }
+      ]
+    },
+    {
+      id: 'bass4-eb',
+      instrument: 'bass4',
+      label: '4弦 降半音 (Eb Ab Db Gb)',
+      strings: [
+        { num: 4, label: '4Eb', note: 'Eb1', midi: 27 },
+        { num: 3, label: '3Ab', note: 'Ab1', midi: 32 },
+        { num: 2, label: '2Db', note: 'Db2', midi: 37 },
+        { num: 1, label: '1Gb', note: 'Gb2', midi: 42 }
+      ]
+    },
+    {
+      id: 'bass4-d',
+      instrument: 'bass4',
+      label: '4弦 D Standard (DGCF)',
+      strings: [
+        { num: 4, label: '4D', note: 'D1', midi: 26 },
+        { num: 3, label: '3G', note: 'G1', midi: 31 },
+        { num: 2, label: '2C', note: 'C2', midi: 36 },
+        { num: 1, label: '1F', note: 'F2', midi: 41 }
+      ]
+    },
+    // 5-string Bass presets
+    {
+      id: 'bass5-standard',
+      instrument: 'bass5',
+      label: '5弦 Standard (BEADG)',
+      strings: [
+        { num: 5, label: '5B', note: 'B0', midi: 23 },
+        { num: 4, label: '4E', note: 'E1', midi: 28 },
+        { num: 3, label: '3A', note: 'A1', midi: 33 },
+        { num: 2, label: '2D', note: 'D2', midi: 38 },
+        { num: 1, label: '1G', note: 'G2', midi: 43 }
+      ]
+    },
+    {
+      id: 'bass5-dropA',
+      instrument: 'bass5',
+      label: '5弦 Drop A (AEADG)',
+      strings: [
+        { num: 5, label: '5A', note: 'A0', midi: 21 },
+        { num: 4, label: '4E', note: 'E1', midi: 28 },
+        { num: 3, label: '3A', note: 'A1', midi: 33 },
+        { num: 2, label: '2D', note: 'D2', midi: 38 },
+        { num: 1, label: '1G', note: 'G2', midi: 43 }
+      ]
     }
   ];
 
   const A4_PRESETS = [432, 440, 442];
   const IN_TUNE_CENTS = 3.0;
+
+  function getPresetsForInstrument(instrumentId) {
+    const inst = (instrumentId === 'bass4' || instrumentId === 'bass5') ? instrumentId : 'guitar';
+    return TUNING_PRESETS.filter((p) => (p.instrument || 'guitar') === inst);
+  }
 
   function getTuningPreset(tuningId) {
     return TUNING_PRESETS.find((p) => p.id === tuningId) || TUNING_PRESETS[0];
@@ -111,7 +191,7 @@
     const midiFloat = Number.isFinite(pitchResult.midiFloat) && pitchResult.midiFloat > 0
       ? pitchResult.midiFloat
       : PitchAnalyzer.freqToMidiFloat(pitchResult.freq, a4Hz);
-    const preferFlat = preset.id === 'ebStandard';
+    const preferFlat = preset.id === 'ebStandard' || preset.id === 'bass4-eb';
 
     if (mode === 'guitar') {
       let bestIdx = lockedStringIdx;
@@ -248,6 +328,19 @@
     osc2.connect(g2);
     g1.connect(filter);
     g2.connect(filter);
+
+    let oscOct = null;
+    if (midi <= 38) {
+      // Gentle 2nd-harmonic helper makes B0/E1 clearly audible on laptop & iPad speakers
+      oscOct = audioCtx.createOscillator();
+      oscOct.type = 'sine';
+      oscOct.frequency.setValueAtTime(freq * 2, now);
+      const gOct = audioCtx.createGain();
+      gOct.gain.value = 0.35;
+      oscOct.connect(gOct);
+      gOct.connect(filter);
+    }
+
     filter.connect(gain);
     gain.connect(audioCtx.destination);
 
@@ -255,6 +348,10 @@
     osc2.start(now);
     osc1.stop(now + dur + 0.04);
     osc2.stop(now + dur + 0.04);
+    if (oscOct) {
+      oscOct.start(now);
+      oscOct.stop(now + dur + 0.04);
+    }
     return { freq, durationSec: dur };
   }
 
@@ -262,6 +359,7 @@
     TUNING_PRESETS,
     A4_PRESETS,
     IN_TUNE_CENTS,
+    getPresetsForInstrument,
     getTuningPreset,
     evaluateTuning,
     playReferenceTone

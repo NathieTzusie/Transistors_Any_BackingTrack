@@ -1,12 +1,38 @@
 (function (root) {
   'use strict';
 
-  // Standard 6-string guitar tuning: string 0 = high e (E4=64) ... string 5 = low E (E2=40)
-  const STRING_TUNING = [64, 59, 55, 50, 45, 40];
-  const STRING_LABELS = ['e', 'B', 'G', 'D', 'A', 'E'];
+  const PitchAnalyzerRef = (root.BackingTrack && root.BackingTrack.PitchAnalyzer)
+    ? root.BackingTrack.PitchAnalyzer
+    : (typeof require === 'function' ? (() => { try { return require('./pitch-analyzer.js'); } catch (_) { return null; } })() : null);
+
+  // Standard string tunings high -> low
+  const INSTRUMENT_TUNINGS = {
+    guitar: [64, 59, 55, 50, 45, 40],
+    bass4:  [43, 38, 33, 28],
+    bass5:  [43, 38, 33, 28, 23]
+  };
+  const INSTRUMENT_LABELS = {
+    guitar: ['e', 'B', 'G', 'D', 'A', 'E'],
+    bass4:  ['G', 'D', 'A', 'E'],
+    bass5:  ['G', 'D', 'A', 'E', 'B']
+  };
+  const STRING_TUNING = INSTRUMENT_TUNINGS.guitar;
+  const STRING_LABELS = INSTRUMENT_LABELS.guitar;
   const MIN_GUITAR_MIDI = 40; // E2 (~82.4 Hz)
   const MAX_GUITAR_MIDI = 88; // E6 (~1318.5 Hz)
   const MAX_FRET = 22;
+
+  function isBassInst(inst) {
+    return inst === 'bass4' || inst === 'bass5';
+  }
+
+  function getTuningForInstrument(inst) {
+    return INSTRUMENT_TUNINGS[inst] || INSTRUMENT_TUNINGS.guitar;
+  }
+
+  function getLabelsForInstrument(inst) {
+    return INSTRUMENT_LABELS[inst] || INSTRUMENT_LABELS.guitar;
+  }
 
   const SENSITIVITY_PRESETS = {
     low:    { id: 'low',    name: '低 (抗杂音)', rmsGateDb: -34, yinThreshold: 0.14, minNoteSec: 0.075, onsetDbJump: 5.5 },
@@ -167,12 +193,14 @@
     const opts = options || {};
     const sr = Math.max(8000, Number(sampleRate) || 48000);
     const sens = SENSITIVITY_PRESETS[opts.sensitivity] || SENSITIVITY_PRESETS.medium;
-    const frameSize = 2048;
-    const hopSize = 512;
+    const instrument = opts.instrument || 'guitar';
+    const isBass = isBassInst(instrument);
+    const frameSize = isBass ? 4096 : 2048;
+    const hopSize = isBass ? 1024 : 512;
 
     if (!diChannel || diChannel.length < frameSize) return [];
 
-    const filtered = preprocessGuitarDi(diChannel, sr);
+    const filtered = isBass ? diChannel : preprocessGuitarDi(diChannel, sr);
     const frames = [];
     const sliceBuf = new Float32Array(frameSize);
 
@@ -192,7 +220,17 @@
         continue;
       }
 
-      const res = detectPitchYin(sliceBuf, sr, sens.yinThreshold);
+      let res;
+      if (isBass && PitchAnalyzerRef) {
+        res = PitchAnalyzerRef.detectPitchYinRealtime(sliceBuf, sr, {
+          instrument,
+          rmsGateDb: sens.rmsGateDb,
+          yinThreshold: sens.yinThreshold,
+          minClarity: 0.65
+        });
+      } else {
+        res = detectPitchYin(sliceBuf, sr, sens.yinThreshold);
+      }
       frames.push({
         timeSec: pos / sr,
         midiFloat: res.midiFloat,
@@ -327,11 +365,12 @@
     return out;
   }
 
-  // Return all playable { stringIdx (0..5), fret (0..22) } candidates for a MIDI pitch
-  function getPlayablePositions(midi) {
+  // Return all playable { stringIdx, fret (0..22) } candidates for a MIDI pitch
+  function getPlayablePositions(midi, instrument) {
+    const tuning = getTuningForInstrument(instrument);
     const list = [];
-    for (let s = 0; s < STRING_TUNING.length; s++) {
-      const fret = midi - STRING_TUNING[s];
+    for (let s = 0; s < tuning.length; s++) {
+      const fret = midi - tuning[s];
       if (fret >= 0 && fret <= MAX_FRET) {
         list.push({ stringIdx: s, fret });
       }
@@ -339,21 +378,25 @@
     return list;
   }
 
-  // Dynamic Programming (Viterbi) guitar fingering optimizer honoring preferred fret zone
+  // Dynamic Programming (Viterbi) fingering optimizer honoring preferred fret zone & instrument
   function mapNotesToGuitarTab(notes, options) {
     if (!Array.isArray(notes) || !notes.length) return [];
     const opts = options || {};
+    const instrument = opts.instrument || 'guitar';
+    const isBass = isBassInst(instrument);
+    const tuning = getTuningForInstrument(instrument);
+    const minMidi = tuning[tuning.length - 1];
+    const maxMidi = tuning[0] + MAX_FRET;
     const zone = opts.preferredZone && typeof opts.preferredZone.minFret === 'number' && typeof opts.preferredZone.maxFret === 'number'
       ? opts.preferredZone
-      : { minFret: 5, maxFret: 12 };
+      : (isBass ? { minFret: 0, maxFret: 7 } : { minFret: 5, maxFret: 12 });
     const zoneCenter = (zone.minFret + zone.maxFret) / 2;
 
     const candidatesPerNote = notes.map((n) => {
-      const cands = getPlayablePositions(n.midi);
+      const cands = getPlayablePositions(n.midi, instrument);
       if (cands.length) return cands;
-      // Clamp extreme out-of-range pitch to nearest playable guitar string/fret
-      const clamped = Math.max(MIN_GUITAR_MIDI, Math.min(MAX_GUITAR_MIDI, n.midi));
-      return getPlayablePositions(clamped);
+      const clamped = Math.max(minMidi, Math.min(maxMidi, n.midi));
+      return getPlayablePositions(clamped, instrument);
     });
 
     const nodeCost = (pos) => {
@@ -469,9 +512,12 @@
       .replace(/"/g, '&quot;');
   }
 
-  // Build 6-line ASCII TAB & color-coded HTML TAB grouped by bars
+  // Build 4/5/6-line ASCII TAB & color-coded HTML TAB grouped by bars
   function buildTabRepresentation(annotatedNotes, options) {
     const opts = options || {};
+    const instrument = opts.instrument || 'guitar';
+    const labels = getLabelsForInstrument(instrument);
+    const numStrings = labels.length;
     const beatsPerBar = opts.beatsPerBar || 4;
     const barChords = Array.isArray(opts.barChords) ? opts.barChords : [];
     const quantizeMode = opts.quantizeMode || '16th';
@@ -492,7 +538,7 @@
       const chordSym = barChords.length
         ? ((barChords[b % barChords.length] && barChords[b % barChords.length][0]) || '')
         : '';
-      const grid = Array.from({ length: 6 }, () => new Array(slotsPerBar).fill(null));
+      const grid = Array.from({ length: numStrings }, () => new Array(slotsPerBar).fill(null));
       bars.push({ barIndex: b, chordSymbol: chordSym, grid });
     }
 
@@ -501,7 +547,7 @@
       if (b < 0 || b >= totalBars) return;
       const beatOff = (n.startBeats || 0) - b * beatsPerBar;
       const slot = Math.max(0, Math.min(slotsPerBar - 1, Math.round(beatOff * slotsPerBeat)));
-      if (!bars[b].grid[n.stringIdx][slot]) {
+      if (n.stringIdx >= 0 && n.stringIdx < numStrings && !bars[b].grid[n.stringIdx][slot]) {
         bars[b].grid[n.stringIdx][slot] = n;
       }
     });
@@ -514,8 +560,8 @@
       const slice = bars.slice(start, start + barsPerLine);
       const chordHeaderAscii = ['  '];
       const chordHeaderHtml = ['<span class="tab-str-lbl">  </span>'];
-      const lineAscii = STRING_LABELS.map((lbl) => `${lbl}|`);
-      const lineHtml = STRING_LABELS.map((lbl) => `<span class="tab-str-lbl">${lbl}|</span>`);
+      const lineAscii = labels.map((lbl) => `${lbl}|`);
+      const lineHtml = labels.map((lbl) => `<span class="tab-str-lbl">${lbl}|</span>`);
 
       slice.forEach((bar) => {
         const barCharLen = slotsPerBar * cellWidth;
@@ -525,7 +571,7 @@
           `<span class="tab-bar-hdr" style="width:${barCharLen + 1}ch">${escapeHtml(headerTag)}</span>`
         );
 
-        for (let s = 0; s < 6; s++) {
+        for (let s = 0; s < numStrings; s++) {
           let rowAscii = '';
           let rowHtml = '';
           for (let sl = 0; sl < slotsPerBar; sl++) {
@@ -575,19 +621,20 @@
         totalBars: 0,
         noteCount: 0,
         ascii: '',
-        html: '<div class="tab-empty">未检测到有效吉他干声音符，请确认已弹奏或调高灵敏度。</div>'
+        html: '<div class="tab-empty">未检测到有效干声音符，请确认已弹奏或调高灵敏度。</div>'
       };
     }
     const opts = options || {};
+    const instrument = opts.instrument || take.instrumentMode || 'guitar';
     const bpm = Number(opts.bpm || take.bpm || 108);
     const beatsPerBar = Number(opts.beatsPerBar || take.beatsPerBar || 4);
     const songKey = opts.songKey || take.songKey || { root: 'A', mode: 'minor' };
     const quantizeMode = opts.quantizeMode || '16th';
     const sensitivity = opts.sensitivity || 'medium';
 
-    const rawNotes = transcribeDiToNotes(take.diChannel, take.sampleRate || 48000, { sensitivity });
+    const rawNotes = transcribeDiToNotes(take.diChannel, take.sampleRate || 48000, { sensitivity, instrument });
     const quantized = quantizeNotes(rawNotes, bpm, quantizeMode);
-    const mapped = mapNotesToGuitarTab(quantized, { preferredZone: opts.preferredZone });
+    const mapped = mapNotesToGuitarTab(quantized, { preferredZone: opts.preferredZone, instrument });
     const annotated = annotateHarmonicRoles(mapped, {
       beatsPerBar,
       songKey,
@@ -596,10 +643,12 @@
     const tab = buildTabRepresentation(annotated, {
       beatsPerBar,
       barChords: opts.barChords || take.barChords || [],
-      quantizeMode
+      quantizeMode,
+      instrument
     });
 
     return {
+      instrument,
       bpm,
       beatsPerBar,
       songKey,
@@ -617,6 +666,8 @@
   }
 
   const SoloTranscriberAPI = {
+    INSTRUMENT_TUNINGS,
+    INSTRUMENT_LABELS,
     STRING_TUNING,
     STRING_LABELS,
     SENSITIVITY_PRESETS,

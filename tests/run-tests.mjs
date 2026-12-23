@@ -1782,7 +1782,10 @@ test('Phase 8: Tuner evaluates guitar presets, chromatic mode, A4=432Hz calibrat
   const Tuner = require('../js/tuner.js');
   const GuitarRig = require('../js/guitar-rig.js');
 
-  assert.equal(Tuner.TUNING_PRESETS.length, 5);
+  assert.equal(Tuner.getPresetsForInstrument('guitar').length, 5);
+  assert.equal(Tuner.getPresetsForInstrument('bass4').length, 4);
+  assert.equal(Tuner.getPresetsForInstrument('bass5').length, 2);
+  assert.equal(Tuner.getTuningPreset('bass5-standard').strings[0].midi, 23);
 
   // Standard E2 in tune
   const inTune = Tuner.evaluateTuning({ detected: true, freq: 82.4069, midiFloat: 40.01 }, { mode: 'guitar', tuningId: 'standard', a4Hz: 440 });
@@ -2037,6 +2040,110 @@ test('Phase 10: RhythmCoach generates actionable Chinese timing, direction, and 
   assert.equal(tRep.directionScore, null);
   assert.equal(tRep.chordScore, null);
   assert.equal(tRep.overallScore, 100);
+});
+
+test('Phase 11A: Bass Mode supports decimated B0-G2 YIN (<0.5¢), 4/5-string Fretboard, Bass Rig/IR, 4/5-line TAB, and GM Program 33 MIDI', () => {
+  const PitchAnalyzer = require('../js/pitch-analyzer.js');
+  const Fretboard = require('../js/fretboard.js');
+  const GuitarRig = require('../js/guitar-rig.js');
+  const SoloTranscriber = require('../js/solo-transcriber.js');
+  const MidiExport = require('../js/midi-export.js');
+  const Chords = require('../js/chords.js');
+
+  const sr = 48000;
+  const N = 8192;
+  const makeBassTone = (freq) => {
+    const buf = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      const t = i / sr;
+      buf[i] = 0.55 * (Math.sin(2 * Math.PI * freq * t) + 0.35 * Math.sin(4 * Math.PI * freq * t));
+    }
+    return buf;
+  };
+
+  const bassTargets = [
+    { name: 'B0', midi: 23, freq: 440 * Math.pow(2, (23 - 69) / 12), inst: 'bass5' },
+    { name: 'E1', midi: 28, freq: 440 * Math.pow(2, (28 - 69) / 12), inst: 'bass4' },
+    { name: 'A1', midi: 33, freq: 55.0, inst: 'bass4' },
+    { name: 'D2', midi: 38, freq: 440 * Math.pow(2, (38 - 69) / 12), inst: 'bass4' },
+    { name: 'G2', midi: 43, freq: 440 * Math.pow(2, (43 - 69) / 12), inst: 'bass4' }
+  ];
+  for (const t of bassTargets) {
+    const res = PitchAnalyzer.detectPitchYinRealtime(makeBassTone(t.freq), sr, { instrument: t.inst, profile: 'di', a4Hz: 440 });
+    assert.ok(res.detected, `Expected bass pitch detected for ${t.name}`);
+    assert.equal(res.midi, t.midi, `Expected MIDI ${t.midi} for ${t.name}, got ${res.midi}`);
+    assert.ok(Math.abs(res.cents) < 0.5, `Expected <0.5¢ error for ${t.name}, got ${res.cents}¢`);
+  }
+
+  // 4-string & 5-string fretboard geometry and open-string resolution
+  assert.equal(Fretboard.getStringsForInstrument('bass4').length, 4);
+  assert.equal(Fretboard.getStringsForInstrument('bass5').length, 5);
+  const posE1 = Fretboard.resolveLiveNotePositions(28, { instrument: 'bass4' });
+  assert.equal(posE1.primary.stringNumber, 4);
+  assert.equal(posE1.primary.fret, 0);
+  const posB0 = Fretboard.resolveLiveNotePositions(23, { instrument: 'bass5' });
+  assert.equal(posB0.primary.stringNumber, 5);
+  assert.equal(posB0.primary.fret, 0);
+
+  // Bass Rig preset switching & demo Bass DI synthesis
+  const rig = GuitarRig.createRig(() => null);
+  const bRes = rig.setInstrumentMode('bass4');
+  assert.equal(bRes.ampId, 'bypass');
+  assert.equal(bRes.cabId, 'bass810');
+  assert.equal(bRes.eqFreqs.bass, 60);
+  const demoBass = GuitarRig.synthesizeDemoBassDiSamples(sr, { instrumentMode: 'bass5', bpm: 100, beatsPerBar: 4, bars: 1 });
+  assert.ok(demoBass instanceof Float32Array && demoBass.length > sr);
+  let maxAmp = 0;
+  for (let i = 0; i < demoBass.length; i++) maxAmp = Math.max(maxAmp, Math.abs(demoBass[i]));
+  assert.ok(maxAmp > 0.1, `Expected non-silent demo bass DI, maxAmp=${maxAmp}`);
+
+  // 4-line Bass TAB transcription from synthesized E1 -> A1 take
+  const dur = Math.floor(sr * 1.4);
+  const takeSamples = new Float32Array(dur);
+  const fE1 = 440 * Math.pow(2, (28 - 69) / 12);
+  const fA1 = 55.0;
+  for (let i = 0; i < Math.floor(sr * 0.55); i++) {
+    const t = i / sr;
+    const env = Math.min(1, t / 0.01) * Math.exp(-t * 1.8);
+    takeSamples[i] = 0.6 * env * (Math.sin(2 * Math.PI * fE1 * t) + 0.35 * Math.sin(4 * Math.PI * fE1 * t));
+  }
+  const offset = Math.floor(sr * 0.65);
+  for (let i = 0; i < Math.floor(sr * 0.55); i++) {
+    const t = i / sr;
+    const env = Math.min(1, t / 0.01) * Math.exp(-t * 1.8);
+    takeSamples[offset + i] = 0.6 * env * (Math.sin(2 * Math.PI * fA1 * t) + 0.35 * Math.sin(4 * Math.PI * fA1 * t));
+  }
+  const bassTake = {
+    diChannel: takeSamples,
+    sampleRate: sr,
+    bpm: 120,
+    beatsPerBar: 4,
+    songKey: { root: 'A', mode: 'minor' },
+    instrumentMode: 'bass4'
+  };
+  const tabRes = SoloTranscriber.transcribeTake(bassTake, { instrument: 'bass4', quantizeMode: 'off', sensitivity: 'medium' }, Chords);
+  assert.ok(tabRes.noteCount >= 2, `Expected >=2 bass notes transcribed, got ${tabRes.noteCount}`);
+  assert.ok(tabRes.ascii.includes('G|') && tabRes.ascii.includes('D|') && tabRes.ascii.includes('A|') && tabRes.ascii.includes('E|'));
+  assert.equal(tabRes.ascii.includes('e|'), false, '4-string Bass TAB must not include guitar high e| line');
+
+  // MIDI Export: GM Program 33 (Electric Bass Finger) & track name 'Electric Bass Solo'
+  const midiBytes = MidiExport.exportSoloToMidiBytes({
+    bpm: 120,
+    beatsPerBar: 4,
+    soloNotes: tabRes.notes,
+    soloInstrument: 'bass4',
+    name: 'Bass Test'
+  });
+  const midiSum = MidiExport.parseMidiSummary(midiBytes);
+  assert.ok(midiSum.trackNames.includes('Electric Bass Solo'), `Expected 'Electric Bass Solo' track, got ${JSON.stringify(midiSum.trackNames)}`);
+  let hasProg33 = false;
+  for (let i = 0; i < midiBytes.length - 1; i++) {
+    if (midiBytes[i] === 0xC0 && midiBytes[i + 1] === 33) {
+      hasProg33 = true;
+      break;
+    }
+  }
+  assert.equal(hasProg33, true, 'Expected GM Program Change 0xC0 33 for Electric Bass (Finger)');
 });
 
 

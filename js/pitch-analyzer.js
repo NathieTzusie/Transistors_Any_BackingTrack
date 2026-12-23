@@ -29,9 +29,23 @@
     }
   };
 
+  const INSTRUMENT_PROFILES = {
+    guitar: { id: 'guitar', label: '电吉他 (6弦)', minHz: 60, maxHz: 1400, hpHz: 62, lpHz: 1650, decimate: 1 },
+    bass4:  { id: 'bass4',  label: '4弦贝斯 (EADG)', minHz: 34, maxHz: 480, hpHz: 28, lpHz: 750, decimate: 4 },
+    bass5:  { id: 'bass5',  label: '5弦贝斯 (BEADG)', minHz: 26, maxHz: 480, hpHz: 22, lpHz: 750, decimate: 4 }
+  };
+
   const DEFAULT_PROFILE_ID = 'di';
   const MIN_DETECT_HZ = 60;   // Covers Drop B / Drop C / Drop D easily
   const MAX_DETECT_HZ = 1400; // Covers E6 (~1318.5 Hz)
+
+  function isBassInstrument(instrumentId) {
+    return instrumentId === 'bass4' || instrumentId === 'bass5';
+  }
+
+  function getInstrumentProfile(instrumentId) {
+    return INSTRUMENT_PROFILES[instrumentId] || INSTRUMENT_PROFILES.guitar;
+  }
 
   function getCaptureProfile(profileId) {
     return CAPTURE_PROFILES[profileId] || CAPTURE_PROFILES[DEFAULT_PROFILE_ID];
@@ -105,61 +119,132 @@
     return out;
   }
 
-  // Real-time YIN pitch detector supporting 4096-sample frames (and 2048 fallback)
+  // Anti-aliased 2-pass low-pass + high-pass filter followed by boxcar stride decimation
+  // Enables accurate low-B0 (30.87Hz) and low-E1 (41.2Hz) bass detection at low CPU cost
+  function decimateLowPassFrame(frame, sampleRate, factor, lpHz, hpHz) {
+    const f = Math.max(1, Math.floor(Number(factor) || 1));
+    const n = frame ? frame.length : 0;
+    if (!n) return new Float32Array(0);
+    const sr = Math.max(8000, Number(sampleRate) || 48000);
+    const dt = 1 / sr;
+    const lpRc = 1 / (2 * Math.PI * (lpHz || 750));
+    const lpA = dt / (lpRc + dt);
+    const hpRc = 1 / (2 * Math.PI * (hpHz || 24));
+    const hpA = hpRc / (hpRc + dt);
+
+    const filtered = new Float32Array(n);
+    let lp1 = 0;
+    let lp2 = 0;
+    let prevIn = 0;
+    let hp = 0;
+    for (let i = 0; i < n; i++) {
+      const x = frame[i];
+      hp = hpA * (hp + x - prevIn);
+      prevIn = x;
+      lp1 += lpA * (hp - lp1);
+      lp2 += lpA * (lp1 - lp2);
+      filtered[i] = lp2;
+    }
+
+    if (f <= 1) return filtered;
+    const outLen = Math.floor(n / f);
+    const out = new Float32Array(outLen);
+    const inv = 1 / f;
+    for (let i = 0; i < outLen; i++) {
+      let sum = 0;
+      const base = i * f;
+      for (let k = 0; k < f; k++) sum += filtered[base + k];
+      out[i] = sum * inv;
+    }
+    return out;
+  }
+
+  // Real-time YIN pitch detector supporting 4096-pt guitar and 8192-pt decimated bass frames
   function detectPitchYinRealtime(frame, sampleRate, opts) {
     const options = opts || {};
     const profile = options.profile
       ? getCaptureProfile(options.profile)
       : CAPTURE_PROFILES[DEFAULT_PROFILE_ID];
-    const sr = Math.max(8000, Number(sampleRate) || 48000);
+    const instId = options.instrument || 'guitar';
+    const isBass = isBassInstrument(instId);
+    const instProf = getInstrumentProfile(instId);
+    const srRaw = Math.max(8000, Number(sampleRate) || 48000);
     const a4Hz = Number(options.a4Hz) > 200 ? Number(options.a4Hz) : 440;
     const rmsGateDb = typeof options.rmsGateDb === 'number' ? options.rmsGateDb : profile.rmsGateDb;
     const yinThreshold = typeof options.yinThreshold === 'number' ? options.yinThreshold : profile.yinThreshold;
     const minClarity = typeof options.minClarity === 'number' ? options.minClarity : profile.minClarity;
-    const minHz = typeof options.minHz === 'number' ? options.minHz : MIN_DETECT_HZ;
-    const maxHz = typeof options.maxHz === 'number' ? options.maxHz : MAX_DETECT_HZ;
+    const minHz = typeof options.minHz === 'number' ? options.minHz : instProf.minHz;
+    const maxHz = typeof options.maxHz === 'number' ? options.maxHz : instProf.maxHz;
 
-    const N = frame ? frame.length : 0;
-    if (N < 512) {
+    const rawLen = frame ? frame.length : 0;
+    if (rawLen < 512) {
       return { detected: false, freq: 0, midiFloat: -1, midi: -1, cents: 0, clarity: 0, rms: 0, rmsDb: -120 };
     }
 
     // Measure raw RMS before filtering for faithful gating
     let rawSumSq = 0;
-    for (let i = 0; i < N; i++) {
+    for (let i = 0; i < rawLen; i++) {
       const v = frame[i];
       rawSumSq += v * v;
     }
-    const rms = Math.sqrt(rawSumSq / N);
+    const rms = Math.sqrt(rawSumSq / rawLen);
     const rmsDb = rms > 1e-7 ? 20 * Math.log10(rms) : -120;
     if (rmsDb < rmsGateDb) {
       return { detected: false, freq: 0, midiFloat: -1, midi: -1, cents: 0, clarity: 0, rms, rmsDb };
     }
 
-    // Use preprocessed frame and skip ~18ms causal HPF startup transient on full 4096-pt frames;
-    // on short frames, subtract DC mean instead so we retain maximum lag window.
     let proc;
+    let sr = srRaw;
+    let N = rawLen;
     let startOff = 0;
-    if (options.skipPreprocess) {
+
+    if (isBass && !options.skipPreprocess) {
+      // Decimate 4x (e.g. 48kHz -> 12kHz) for sharp, cheap B0 (30.87Hz) / E1 (41.2Hz) YIN resolution
+      const decFactor = srRaw >= 24000 ? instProf.decimate : 1;
+      sr = srRaw / decFactor;
+      if (rawLen / decFactor >= 1500) {
+        proc = decimateLowPassFrame(frame, srRaw, decFactor, instProf.lpHz, instProf.hpHz);
+        N = proc.length;
+        startOff = Math.min(Math.floor(N * 0.22), Math.ceil(sr * 0.032));
+      } else {
+        // Short buffer fallback: boxcar decimate + DC mean subtraction (preserves full lag window)
+        const outLen = Math.floor(rawLen / decFactor);
+        proc = new Float32Array(outLen);
+        const inv = 1 / decFactor;
+        let mean = 0;
+        for (let i = 0; i < outLen; i++) {
+          let sum = 0;
+          const base = i * decFactor;
+          for (let k = 0; k < decFactor; k++) sum += frame[base + k];
+          proc[i] = sum * inv;
+          mean += proc[i];
+        }
+        mean /= Math.max(1, outLen);
+        for (let i = 0; i < outLen; i++) proc[i] -= mean;
+        N = outLen;
+        startOff = 0;
+      }
+    } else if (options.skipPreprocess) {
       proc = frame;
-    } else if (N >= 3072) {
-      proc = preprocessFrame(frame, sr, profile);
-      startOff = Math.min(Math.floor(N * 0.24), Math.ceil(sr * 0.020));
+    } else if (rawLen >= 3072) {
+      proc = preprocessFrame(frame, srRaw, profile);
+      startOff = Math.min(Math.floor(rawLen * 0.24), Math.ceil(srRaw * 0.020));
     } else {
       let mean = 0;
-      for (let i = 0; i < N; i++) mean += frame[i];
-      mean /= N;
-      proc = new Float32Array(N);
-      for (let i = 0; i < N; i++) proc[i] = frame[i] - mean;
+      for (let i = 0; i < rawLen; i++) mean += frame[i];
+      mean /= rawLen;
+      proc = new Float32Array(rawLen);
+      for (let i = 0; i < rawLen; i++) proc[i] = frame[i] - mean;
     }
 
     const avail = N - startOff;
     const maxLagCap = Math.min(Math.floor(avail / 2) - 1, Math.ceil(sr / minHz));
     const minLag = Math.max(2, Math.floor(sr / maxHz));
     const maxLag = maxLagCap;
-    const winLen = Math.min(avail - maxLag - 1, Math.max(Math.floor(avail / 2), Math.ceil(sr * 0.032)));
+    const minWinSec = isBass ? 0.068 : 0.032;
+    const winLen = Math.min(avail - maxLag - 1, Math.max(Math.floor(avail / 2), Math.ceil(sr * minWinSec)));
 
-    if (maxLag <= minLag || winLen < 256) {
+    if (maxLag <= minLag || winLen < 128) {
       return { detected: false, freq: 0, midiFloat: -1, midi: -1, cents: 0, clarity: 0, rms, rmsDb };
     }
 
@@ -404,11 +489,11 @@
     return chroma;
   }
 
-  // Web Audio live wrapper attaching a 4096-pt AnalyserNode to a dry tap node
+  // Web Audio live wrapper attaching an 8192-pt AnalyserNode (4096 subarray for guitar, full 8192 for bass)
   function createLiveAnalyzer(audioCtx, sourceNode, opts) {
     if (!audioCtx || !sourceNode) return null;
     const options = opts || {};
-    const fftSize = options.fftSize || 4096;
+    const fftSize = options.fftSize || 8192;
     const analyser = audioCtx.createAnalyser();
     analyser.fftSize = fftSize;
     analyser.smoothingTimeConstant = 0;
@@ -426,11 +511,16 @@
       return buf;
     }
 
-    function readPitchFrame(profileId, a4Hz) {
+    function readPitchFrame(profileId, a4Hz, instrument) {
       analyser.getFloatTimeDomainData(buf);
-      const raw = detectPitchYinRealtime(buf, audioCtx.sampleRate, {
+      const inst = instrument || 'guitar';
+      const slice = (!isBassInstrument(inst) && buf.length > 4096)
+        ? buf.subarray(buf.length - 4096)
+        : buf;
+      const raw = detectPitchYinRealtime(slice, audioCtx.sampleRate, {
         profile: profileId || DEFAULT_PROFILE_ID,
-        a4Hz: a4Hz || 440
+        a4Hz: a4Hz || 440,
+        instrument: inst
       });
       const nowMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
       return tracker.push(raw, nowMs, a4Hz || 440);
@@ -464,14 +554,18 @@
     NOTE_NAMES_SHARP,
     NOTE_NAMES_FLAT,
     CAPTURE_PROFILES,
+    INSTRUMENT_PROFILES,
     DEFAULT_PROFILE_ID,
     MIN_DETECT_HZ,
     MAX_DETECT_HZ,
+    isBassInstrument,
+    getInstrumentProfile,
     getCaptureProfile,
     freqToMidiFloat,
     midiToFreq,
     midiToNoteInfo,
     preprocessFrame,
+    decimateLowPassFrame,
     detectPitchYinRealtime,
     createPitchTracker,
     goertzelPower,

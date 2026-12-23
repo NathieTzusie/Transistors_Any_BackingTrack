@@ -3,15 +3,35 @@
 
   const Chords = root.BackingTrack ? root.BackingTrack.Chords : require('./chords.js');
 
-  // Top-to-bottom string display: high e -> low E
-  const STRINGS = [
-    { label: 'e', openPc: 4, gauge: 1.1 },
-    { label: 'B', openPc: 11, gauge: 1.3 },
-    { label: 'G', openPc: 7, gauge: 1.6 },
-    { label: 'D', openPc: 2, gauge: 2.0 },
-    { label: 'A', openPc: 9, gauge: 2.4 },
-    { label: 'E', openPc: 4, gauge: 2.8 }
-  ];
+  // Top-to-bottom string display per instrument (highest string -> lowest string)
+  const INSTRUMENT_STRINGS = {
+    guitar: [
+      { label: 'e', openPc: 4, openMidi: 64, gauge: 1.1 },
+      { label: 'B', openPc: 11, openMidi: 59, gauge: 1.3 },
+      { label: 'G', openPc: 7, openMidi: 55, gauge: 1.6 },
+      { label: 'D', openPc: 2, openMidi: 50, gauge: 2.0 },
+      { label: 'A', openPc: 9, openMidi: 45, gauge: 2.4 },
+      { label: 'E', openPc: 4, openMidi: 40, gauge: 2.8 }
+    ],
+    bass4: [
+      { label: 'G', openPc: 7, openMidi: 43, gauge: 2.0 },
+      { label: 'D', openPc: 2, openMidi: 38, gauge: 2.6 },
+      { label: 'A', openPc: 9, openMidi: 33, gauge: 3.3 },
+      { label: 'E', openPc: 4, openMidi: 28, gauge: 4.1 }
+    ],
+    bass5: [
+      { label: 'G', openPc: 7, openMidi: 43, gauge: 1.9 },
+      { label: 'D', openPc: 2, openMidi: 38, gauge: 2.4 },
+      { label: 'A', openPc: 9, openMidi: 33, gauge: 3.0 },
+      { label: 'E', openPc: 4, openMidi: 28, gauge: 3.6 },
+      { label: 'B', openPc: 11, openMidi: 23, gauge: 4.4 }
+    ]
+  };
+  const STRINGS = INSTRUMENT_STRINGS.guitar;
+
+  function getStringsForInstrument(instrument) {
+    return INSTRUMENT_STRINGS[instrument] || INSTRUMENT_STRINGS.guitar;
+  }
 
   const MAX_FRET = 15;
   const SINGLE_DOT_FRETS = new Set([3, 5, 7, 9, 15]);
@@ -161,8 +181,11 @@
     const songKey = options.songKey || { root: 'A', mode: 'minor' };
     const scaleMode = options.scaleMode || 'chord';
 
+    const instrument = options.instrument || 'guitar';
+    const activeStrings = getStringsForInstrument(instrument);
+    const isBass = instrument === 'bass4' || instrument === 'bass5';
     const scaleData = getActiveScaleForMode(chord, songKey, scaleMode);
-    const filter = resolveFretFilter(options);
+    const filter = resolveFretFilter(isBass ? Object.assign({}, options, { cagedShape: 'off' }) : options);
     const scalePcSet = new Set(scaleData.scaleIntervals.map((iv) => (scaleData.scaleRootPc + iv) % 12));
 
     // Map pitch class -> chord tone role for highlighting target notes
@@ -177,7 +200,7 @@
 
     // Layout geometry
     const width = 940;
-    const height = 216;
+    const height = activeStrings.length === 4 ? 192 : (activeStrings.length === 5 ? 206 : 216);
     const padLeft = 46;
     const padRight = 24;
     const padTop = 26;
@@ -201,11 +224,12 @@
       fretX.push(acc);
     }
 
-    const stringSpacing = boardH / (STRINGS.length - 1);
-    const stringY = STRINGS.map((_, idx) => padTop + idx * stringSpacing);
+    const stringSpacing = boardH / (activeStrings.length - 1);
+    const stringY = activeStrings.map((_, idx) => padTop + idx * stringSpacing);
 
     const parts = [];
-    parts.push(`<svg class="fretboard-svg" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="电吉他指板音阶视图">`);
+    const ariaLabel = isBass ? `${activeStrings.length}弦贝斯指板音阶视图` : '电吉他指板音阶视图';
+    parts.push(`<svg class="fretboard-svg" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${ariaLabel}">`);
 
     // Fretboard rosewood surface
     parts.push(`<rect x="${padLeft}" y="${padTop - 8}" width="${boardW}" height="${boardH + 16}" rx="4" fill="#1F1B18" stroke="#362E28" stroke-width="1.5"/>`);
@@ -253,15 +277,15 @@
     parts.push(`<text x="${padLeft - 14}" y="${height - 10}" text-anchor="middle" font-size="11" fill="${(!filter.active || isFretInWindows(0, filter.windows)) ? '#9CA3AF' : '#4D525C'}">0</text>`);
 
     // Strings & tuning labels
-    STRINGS.forEach((str, sIdx) => {
+    activeStrings.forEach((str, sIdx) => {
       const y = stringY[sIdx];
       parts.push(`<text x="16" y="${(y + 4).toFixed(1)}" text-anchor="middle" font-size="12" font-weight="600" fill="#9CA3AF">${str.label}</text>`);
       parts.push(`<line x1="${padLeft}" y1="${y.toFixed(1)}" x2="${padLeft + boardW}" y2="${y.toFixed(1)}" stroke="#9E9385" stroke-width="${str.gauge}" opacity="0.72"/>`);
     });
 
     // Note markers across strings and frets 0..15
-    for (let sIdx = 0; sIdx < STRINGS.length; sIdx++) {
-      const str = STRINGS[sIdx];
+    for (let sIdx = 0; sIdx < activeStrings.length; sIdx++) {
+      const str = activeStrings[sIdx];
       const cy = stringY[sIdx];
 
       for (let f = 0; f <= MAX_FRET; f++) {
@@ -279,32 +303,32 @@
         let stroke = '#7E8694';
         let strokeW = 1.5;
         let textColor = '#C7CDD8';
-        let radius = 9.5;
+        let radius = isBass ? 10.2 : 9.5;
 
         if (role === 'R') {
           fill = '#D94E43';
           stroke = '#F6B8B3';
           strokeW = 1.8;
           textColor = '#FFFFFF';
-          radius = 10.8;
+          radius = isBass ? 11.6 : 10.8;
         } else if (role === '3' || role === 'b3') {
           fill = '#E59A3B';
           stroke = '#FCE0B6';
           strokeW = 1.6;
           textColor = '#181410';
-          radius = 10.2;
+          radius = isBass ? 10.8 : 10.2;
         } else if (role === '5' || role === 'b5' || role === '#5' || role === '6') {
           fill = '#C8BEB0';
           stroke = '#EFEAE2';
           strokeW = 1.4;
           textColor = '#181614';
-          radius = 9.8;
+          radius = isBass ? 10.6 : 9.8;
         } else if (role === '7' || role === 'b7' || role === '9' || role === 'b9' || role === '#9' || role === '2' || role === '4' || role === 'Ext') {
           fill = '#3EA89C';
           stroke = '#AEE7DF';
           strokeW = 1.5;
           textColor = '#0D1E1C';
-          radius = 9.8;
+          radius = isBass ? 10.6 : 9.8;
         }
 
         const inZone = !filter.active || isFretInWindows(f, filter.windows);
@@ -319,19 +343,20 @@
     parts.push(`<g class="fretboard-live-layer" id="fretboard-live-layer"></g>`);
     parts.push(`</svg>`);
     container.innerHTML = parts.join('');
-    const geom = { fretX, stringY, padLeft, maxFret: MAX_FRET };
+    const geom = { fretX, stringY, padLeft, maxFret: MAX_FRET, instrument, strings: activeStrings };
     if (container && typeof container === 'object') {
       boardGeomCache.set(container, geom);
     }
-    return Object.assign({}, scaleData, { filter, geom });
+    return Object.assign({}, scaleData, { filter, geom, instrument });
   }
 
   const STRING_OPEN_MIDI = [64, 59, 55, 50, 45, 40]; // high e (0) -> low E (5)
   const boardGeomCache = new WeakMap();
 
-  function computeBoardGeometry() {
+  function computeBoardGeometry(instrument) {
+    const activeStrings = getStringsForInstrument(instrument);
     const width = 940;
-    const height = 216;
+    const height = activeStrings.length === 4 ? 192 : (activeStrings.length === 5 ? 206 : 216);
     const padLeft = 46;
     const padRight = 24;
     const padTop = 26;
@@ -351,13 +376,14 @@
       acc += (fretWidths[f - 1] / weightSum) * boardW;
       fretX.push(acc);
     }
-    const stringSpacing = boardH / (STRINGS.length - 1);
-    const stringY = STRINGS.map((_, idx) => padTop + idx * stringSpacing);
-    return { fretX, stringY, padLeft, maxFret: MAX_FRET };
+    const stringSpacing = boardH / (activeStrings.length - 1);
+    const stringY = activeStrings.map((_, idx) => padTop + idx * stringSpacing);
+    return { fretX, stringY, padLeft, maxFret: MAX_FRET, instrument: instrument || 'guitar', strings: activeStrings };
   }
 
   function resolveLiveNotePositions(midi, opts) {
     const options = opts || {};
+    const activeStrings = getStringsForInstrument(options.instrument);
     const maxFret = typeof options.maxFret === 'number' ? options.maxFret : MAX_FRET;
     const filterWindows = Array.isArray(options.filterWindows) ? options.filterWindows : null;
     const prevPos = options.prevPosition || null;
@@ -368,13 +394,13 @@
     }
 
     const candidates = [];
-    for (let sIdx = 0; sIdx < STRING_OPEN_MIDI.length; sIdx++) {
-      const fret = targetMidi - STRING_OPEN_MIDI[sIdx];
+    for (let sIdx = 0; sIdx < activeStrings.length; sIdx++) {
+      const fret = targetMidi - activeStrings[sIdx].openMidi;
       if (fret >= 0 && fret <= maxFret) {
         candidates.push({
           stringIdx: sIdx,
           stringNumber: sIdx + 1,
-          stringLabel: STRINGS[sIdx].label,
+          stringLabel: activeStrings[sIdx].label,
           fret,
           inZone: filterWindows ? isFretInWindows(fret, filterWindows) : true
         });
@@ -398,10 +424,10 @@
         score += fretDist * 3.0 + strDist * 1.4;
       }
       // 3. Comfortable middle-fret tie-breaker (5..12 preferred when unlocked)
-      const zoneCenter = 7.5;
+      const zoneCenter = (options.instrument === 'bass4' || options.instrument === 'bass5') ? 5.0 : 7.5;
       score += Math.abs(cand.fret - zoneCenter) * 0.35;
       if (cand.fret === 0 && (!filterWindows || !isFretInWindows(0, filterWindows))) {
-        score += 3.5;
+        score += (options.instrument === 'bass4' || options.instrument === 'bass5') ? 1.5 : 3.5;
       }
       return score;
     };
@@ -529,9 +555,11 @@
   }
 
   const FretboardAPI = {
+    INSTRUMENT_STRINGS,
     STRING_OPEN_MIDI,
     POSITION_PRESETS,
     CAGED_SHAPES,
+    getStringsForInstrument,
     getCagedFretWindows,
     resolveFretFilter,
     isFretInWindows,
