@@ -5,7 +5,8 @@
     { id: 'create', label: '创作编曲', subtitle: '多轨编排与转译', shortcut: 'Alt+1' },
     { id: 'solo',   label: 'Solo 即兴', subtitle: '大谱视奏与指板', shortcut: 'Alt+2' },
     { id: 'speed',  label: '弹速训练', subtitle: '循环递增提速',   shortcut: 'Alt+3' },
-    { id: 'ear',    label: '盲听练耳', subtitle: '和弦级数听辨',   shortcut: 'Alt+4' }
+    { id: 'ear',    label: '盲听练耳', subtitle: '和弦级数听辨',   shortcut: 'Alt+4' },
+    { id: 'rhythm', label: '节奏扫弦', subtitle: '扫弦律动与纠错', shortcut: 'Alt+5' }
   ];
 
   const VALID_MODE_IDS = new Set(MODES.map((m) => m.id));
@@ -55,7 +56,8 @@
       workbench: m === 'create',
       soloPanel: m === 'solo',
       speedPanel: m === 'speed',
-      earPanel: m === 'ear'
+      earPanel: m === 'ear',
+      rhythmPanel: m === 'rhythm'
     };
   }
 

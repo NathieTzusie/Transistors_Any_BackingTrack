@@ -6,7 +6,7 @@
   <title>Transistor Backing Studio · 电吉他 Solo 伴奏工作站</title>
   <meta name="description" content="网页版电吉他 Solo 伴奏生成工作站：支持自定义和弦进行转译、拖拽编曲、16小节多轨时间轴、钢琴/民谣吉他/贝斯/架子鼓伴奏与动态指板音阶提示。" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231C1E22'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23E59A3B' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23E05246'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css?v=23" />
+  <link rel="stylesheet" href="css/style.css?v=24" />
 </head>
 <body>
   <div class="studio-shell">
@@ -49,6 +49,7 @@
           <button type="button" class="mode-tab-btn" role="tab" aria-selected="false" data-workspace-mode="solo" title="大谱视奏与指板 (Alt+2)">Solo 即兴</button>
           <button type="button" class="mode-tab-btn" role="tab" aria-selected="false" data-workspace-mode="speed" title="循环递增提速训练 (Alt+3)">弹速训练</button>
           <button type="button" class="mode-tab-btn" role="tab" aria-selected="false" data-workspace-mode="ear" title="和弦级数盲听训练 (Alt+4)">盲听练耳</button>
+          <button type="button" class="mode-tab-btn" role="tab" aria-selected="false" data-workspace-mode="rhythm" title="扫弦律动与声音纠错 (Alt+5)">节奏扫弦</button>
         </nav>
 
         <div class="ctrl-cluster global-mixer-bar" aria-label="全局伴奏调音台">
@@ -810,6 +811,123 @@
         <div id="ear-analysis-box" class="ear-analysis-box hidden" aria-live="polite"></div>
       </div>
     </section>
+
+    <!-- Mode 5: Rhythm & Strumming Coach -->
+    <section id="mode-panel-rhythm" class="mode-panel hidden" data-mode-panel="rhythm" aria-label="节奏扫弦指导工作区">
+      <div class="rhythm-top-panel">
+        <div class="solo-stream-header">
+          <div class="daw-title">
+            <span>节奏扫弦练习谱</span>
+            <span id="rhythm-section-status" class="daw-hint">MAIN · 4/4</span>
+            <span id="rhythm-detector-badge" class="sample-badge">检测待机</span>
+          </div>
+          <div class="solo-stream-tools">
+            <div class="ab-loop-ctrl" aria-label="节奏扫弦 A-B 局部循环">
+              <span class="ctrl-label">A–B 循环</span>
+              <select id="rhythm-ab-start" class="select-ctrl select-xs" aria-label="扫弦循环起点小节"></select>
+              <span class="ab-arrow">→</span>
+              <select id="rhythm-ab-end" class="select-ctrl select-xs" aria-label="扫弦循环终点小节"></select>
+              <button id="btn-rhythm-ab-clear" class="btn btn-sm hidden" type="button">清除</button>
+            </div>
+            <button id="btn-rhythm-mute-backing-gtr" class="btn btn-sm btn-toggle active" type="button" title="检测时静音伴奏木吉他轨，仅保留鼓/贝斯/键盘，防止串音干扰">静音伴奏吉他</button>
+          </div>
+        </div>
+        <div id="rhythm-chord-strip" class="chord-stream-grid compact"></div>
+
+        <div class="rhythm-io-strip">
+          <div class="rig-group">
+            <button id="btn-rhythm-input" class="btn btn-sm btn-toggle" type="button">连接声卡 / 麦</button>
+            <select id="rhythm-capture-profile" class="select-ctrl select-xs" aria-label="扫弦收音场景">
+              <option value="di">电吉他 DI</option>
+              <option value="mic">木吉他 Mic</option>
+            </select>
+            <select id="rhythm-detect-mode" class="select-ctrl select-xs" aria-label="扫弦检测模式">
+              <option value="full" selected>全维检测 (节奏+方向+和弦)</option>
+              <option value="timing">仅节奏时机 (麦/嘈杂环境推荐)</option>
+            </select>
+          </div>
+
+          <div class="rig-group">
+            <span class="ctrl-label">延迟补偿</span>
+            <input id="rhythm-latency-ms" class="range-slider rhythm-lat-slider" type="range" min="-150" max="150" value="0" aria-label="延迟补偿毫秒" />
+            <span id="rhythm-latency-val" class="global-vol-val">0ms</span>
+            <button id="btn-rhythm-calibrate" class="btn btn-sm" type="button" title="跟随 4 下节拍器敲击或拨弦，自动计算声卡/麦克风延迟补偿">4拍延迟校准</button>
+            <button id="btn-rhythm-demo" class="btn btn-sm" type="button" title="无需连接吉他，模拟含轻微偏移/反向/低音误扫的扫弦轨迹，体验实时评分与建议">模拟扫弦演示</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="rhythm-studio-card">
+        <div class="rhythm-toolbar">
+          <div class="rig-group">
+            <span class="ctrl-label">A 小节型</span>
+            <select id="rhythm-preset-select" class="select-ctrl select-xs" aria-label="扫弦预设 A"></select>
+            <button id="rhythm-combo-toggle" class="btn btn-sm btn-toggle" type="button" title="开启后交替循环 A 小节与 B 小节（例如基础型 + 过门变奏）">A+B 组合</button>
+            <select id="rhythm-preset-b-select" class="select-ctrl select-xs hidden" aria-label="扫弦预设 B"></select>
+          </div>
+          <div class="rig-group">
+            <span id="rhythm-pattern-hint" class="daw-hint">点击任意格子自由切换：· → ↓ → ↓&gt; → ↑ → ↑&gt; → ✕</span>
+            <button id="btn-rhythm-preview" class="btn btn-sm" type="button">♪ 示范听扫弦</button>
+            <button id="btn-rhythm-clear-pattern" class="btn btn-sm" type="button">清空</button>
+          </div>
+        </div>
+
+        <div class="rhythm-highway-row">
+          <div class="rhythm-chord-pendulum">
+            <div class="rhythm-cur-chord">
+              <span class="next-chord-label">当前和弦</span>
+              <strong id="rhythm-live-chord" class="rhythm-chord-val">Am</strong>
+              <span id="rhythm-next-chord" class="daw-hint">下一：F</span>
+            </div>
+            <div class="rhythm-pendulum-box" aria-label="右手挥动钟摆指示">
+              <div id="rhythm-hand-indicator" class="rhythm-hand-dot is-down">↓</div>
+              <span id="rhythm-hand-label" class="daw-hint">右手下</span>
+            </div>
+          </div>
+
+          <div class="rhythm-grids-wrap">
+            <div class="rhythm-grid-block">
+              <span class="rhythm-grid-tag">A</span>
+              <div id="rhythm-grid-a" class="rhythm-step-grid" role="group" aria-label="扫弦网格 A 小节"></div>
+            </div>
+            <div id="rhythm-grid-b-wrap" class="rhythm-grid-block hidden">
+              <span class="rhythm-grid-tag tag-b">B</span>
+              <div id="rhythm-grid-b" class="rhythm-step-grid" role="group" aria-label="扫弦网格 B 小节"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="rhythm-coach-card">
+        <div class="rhythm-coach-head">
+          <div class="rhythm-score-pills">
+            <div class="rhythm-score-pill hero"><span>综合</span><strong id="rhythm-score-overall">—</strong></div>
+            <div class="rhythm-score-pill"><span>节奏</span><strong id="rhythm-score-timing">—</strong></div>
+            <div class="rhythm-score-pill"><span>方向</span><strong id="rhythm-score-direction">—</strong></div>
+            <div class="rhythm-score-pill"><span>和弦</span><strong id="rhythm-score-chord">—</strong></div>
+            <div class="rhythm-score-pill"><span>命中/漏</span><strong id="rhythm-score-hits">0 / 0</strong></div>
+          </div>
+
+          <div class="rig-group">
+            <button id="btn-rhythm-coach-toggle" class="btn btn-primary btn-sm" type="button">● 开始节奏检测</button>
+            <button id="btn-rhythm-reset" class="btn btn-sm" type="button">↺ 重置统计</button>
+          </div>
+        </div>
+
+        <div class="rhythm-rail-wrap">
+          <span class="rhythm-rail-lbl">抢拍 -70ms</span>
+          <div id="rhythm-timing-rail" class="rhythm-timing-rail" aria-label="实时击拍偏移散点条">
+            <div class="rhythm-rail-perfect"></div>
+            <div class="rhythm-rail-center"></div>
+          </div>
+          <span class="rhythm-rail-lbl">拖拍 +70ms</span>
+        </div>
+
+        <ul id="rhythm-suggestions-list" class="rhythm-suggestions-list" aria-live="polite">
+          <li class="rhythm-sug-info">点击「开始节奏检测」跟着鼓组扫弦，或点「模拟扫弦演示」立即查看实时评分与改进建议。</li>
+        </ul>
+      </div>
+    </section>
   </div>
 
   <!-- Phase 7: Printable Lead Sheet Modal -->
@@ -883,18 +1001,21 @@
   <script src="js/harmony-advisor.js?v=81"></script>
   <script src="js/lead-sheet.js?v=8"></script>
   <script src="js/patterns.js?v=20"></script>
-  <script src="js/audio-engine.js?v=19"></script>
+  <script src="js/audio-engine.js?v=24"></script>
   <script src="js/fretboard.js?v=23"></script>
   <script src="js/storage.js?v=20"></script>
   <script src="js/speed-trainer.js?v=8"></script>
   <script src="js/guitar-rig.js?v=22"></script>
   <script src="js/pitch-analyzer.js?v=22"></script>
   <script src="js/tuner.js?v=22"></script>
+  <script src="js/rhythm-patterns.js?v=24"></script>
+  <script src="js/rhythm-detector.js?v=24"></script>
+  <script src="js/rhythm-coach.js?v=24"></script>
   <script src="js/recorder.js?v=23"></script>
   <script src="js/solo-transcriber.js?v=21"></script>
   <script src="js/midi-export.js?v=21"></script>
   <script src="js/ear-trainer.js?v=8"></script>
-  <script src="js/workspace-modes.js?v=8"></script>
-  <script src="js/app.js?v=23"></script>
+  <script src="js/workspace-modes.js?v=24"></script>
+  <script src="js/app.js?v=24"></script>
 </body>
 </html>

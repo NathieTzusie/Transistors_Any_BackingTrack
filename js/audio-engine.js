@@ -1615,6 +1615,9 @@
         barIndex: active.barIndex,
         beatFloat,
         beatsPerBar: active.beatsPerBar,
+        barStartSec: active.startSec,
+        secPerBeat: active.secPerBeat,
+        nowSec: now,
         outroArmed
       };
     }
@@ -1714,6 +1717,48 @@
       });
     }
 
+    function auditionStrumPattern(steps, chord, bpm, beatsPerBar) {
+      if (!Array.isArray(steps) || !steps.length) return;
+      const ctx = ensureContext();
+      const Chords = root.BackingTrack.Chords;
+      const bpb = Number(beatsPerBar) || 4;
+      const safeBpm = Math.max(40, Math.min(240, Number(bpm) || 100));
+      const secPerBeat = 60 / safeBpm;
+      const stepDurBeats = bpb / steps.length;
+      const targetChord = (chord && chord.type === 'chord')
+        ? chord
+        : (Chords ? Chords.parseChord('Am', { root: 'A', mode: 'minor' }) : null);
+      const voicing = (targetChord && Chords) ? Chords.buildGuitarVoicing(targetChord) : [45, 52, 57, 60, 64];
+      const baseWhen = ctx.currentTime + 0.03;
+      const activeBank = (soundMode === 'sampled' && sampleStatus.state === 'ready') ? decodedSampleBank : null;
+
+      steps.forEach((tok, idx) => {
+        if (!tok || tok === '-') return;
+        const when = baseWhen + idx * stepDurBeats * secPerBeat;
+        if (tok === 'X') {
+          scheduleEventOnBus(ctx, buses, {
+            instrument: 'guitar',
+            notes: voicing.slice(-4),
+            durationBeats: 0.14,
+            velocity: 0.68,
+            articulation: 'mute',
+            isMute: true
+          }, when, secPerBeat, trackers, activeBank);
+          return;
+        }
+        const isDown = tok === 'D' || tok === 'D>';
+        const isAccent = tok === 'D>' || tok === 'U>';
+        const chosenNotes = isAccent ? voicing : (isDown ? voicing : voicing.slice(-4));
+        scheduleEventOnBus(ctx, buses, {
+          instrument: 'guitar',
+          notes: chosenNotes,
+          durationBeats: Math.max(0.28, stepDurBeats * 1.45),
+          velocity: isAccent ? 0.92 : 0.66,
+          articulation: isDown ? 'strumDown' : 'strumUp'
+        }, when, secPerBeat, trackers, activeBank);
+      });
+    }
+
     // Export full arrangement (Intro + Main + Outro) to 16-bit PCM WAV Blob
     async function exportWav(state) {
       const arranged = Patterns.generateTimelineEvents(state);
@@ -1809,6 +1854,7 @@
       getVisualPosition,
       auditionChord,
       auditionNoteSequence,
+      auditionStrumPattern,
       exportWav,
       setCallbacks(cb) {
         callbacks = Object.assign(callbacks, cb || {});

@@ -430,16 +430,17 @@ test('Storage module saves, overwrites, deletes, suggests names, and exports/imp
   assert.equal(badImp.ok, false);
 });
 
-test('WorkspaceModes enforces 4-mode isolation, persists active mode, and builds chord stream models', () => {
+test('WorkspaceModes enforces 5-mode isolation, persists active mode, and builds chord stream models', () => {
   const WorkspaceModes = require('../js/workspace-modes.js');
 
   assert.deepEqual(
     WorkspaceModes.MODES.map((m) => m.id),
-    ['create', 'solo', 'speed', 'ear']
+    ['create', 'solo', 'speed', 'ear', 'rhythm']
   );
 
   // Normalization & persistence with mock storage
   assert.equal(WorkspaceModes.normalizeMode('solo'), 'solo');
+  assert.equal(WorkspaceModes.normalizeMode('rhythm'), 'rhythm');
   assert.equal(WorkspaceModes.normalizeMode('unknown-mode'), 'create');
 
   const mem = new Map();
@@ -454,9 +455,9 @@ test('WorkspaceModes enforces 4-mode isolation, persists active mode, and builds
   assert.equal(WorkspaceModes.loadSavedMode(mockStore), 'create');
 
   // Strict subtractive UI visibility isolation
-  for (const mode of ['create', 'solo', 'speed', 'ear']) {
+  for (const mode of ['create', 'solo', 'speed', 'ear', 'rhythm']) {
     const vis = WorkspaceModes.getModeVisibility(mode);
-    const activePanels = [vis.createPanel, vis.soloPanel, vis.speedPanel, vis.earPanel].filter(Boolean);
+    const activePanels = [vis.createPanel, vis.soloPanel, vis.speedPanel, vis.earPanel, vis.rhythmPanel].filter(Boolean);
     assert.equal(activePanels.length, 1, `Mode ${mode} must show exactly one panel`);
     assert.equal(vis.dawTimeline, mode === 'create');
     assert.equal(vis.workbench, mode === 'create');
@@ -1884,6 +1885,158 @@ test('Phase 9: Fretboard resolves primary/equivalent live positions, harmonic ro
   // Clear overlay
   Fretboard.updateLivePitchOverlay(fakeContainer, null);
   assert.equal(fakeLayer.innerHTML, '');
+});
+
+test('Phase 10: WorkspaceModes supports 5th mode rhythm and RhythmPatterns manages 12 presets & A+B combos', () => {
+  const WorkspaceModes = require('../js/workspace-modes.js');
+  const Chords = require('../js/chords.js');
+  const RhythmPatterns = require('../js/rhythm-patterns.js');
+
+  // 5-mode matrix
+  assert.equal(WorkspaceModes.MODES.length, 5);
+  assert.equal(WorkspaceModes.normalizeMode('rhythm'), 'rhythm');
+  const vis = WorkspaceModes.getModeVisibility('rhythm');
+  assert.equal(vis.rhythmPanel, true);
+  assert.equal(vis.soloPanel, false);
+  assert.equal(vis.createPanel, false);
+
+  // 12 presets spanning 4/4, 3/4, 6/8
+  assert.equal(RhythmPatterns.PATTERNS.length, 12);
+  assert.ok(RhythmPatterns.getPresetsForTimeSig(4).length >= 8);
+  assert.ok(RhythmPatterns.getPresetsForTimeSig(3).length >= 1);
+  assert.ok(RhythmPatterns.getPresetsForTimeSig(6).length >= 1);
+
+  // Step cycling
+  let tok = '-';
+  tok = RhythmPatterns.cycleStepToken(tok); assert.equal(tok, 'D');
+  tok = RhythmPatterns.cycleStepToken(tok); assert.equal(tok, 'D>');
+  tok = RhythmPatterns.cycleStepToken(tok); assert.equal(tok, 'U');
+  tok = RhythmPatterns.cycleStepToken(tok); assert.equal(tok, 'U>');
+  tok = RhythmPatterns.cycleStepToken(tok); assert.equal(tok, 'X');
+  tok = RhythmPatterns.cycleStepToken(tok); assert.equal(tok, '-');
+
+  // A+B combo bar alternation
+  const cfg = { comboEnabled: true, presetAId: 'folk-island', presetBId: 'folk-chuck' };
+  const bar0 = RhythmPatterns.resolveBarSteps(cfg, 0, 4);
+  const bar1 = RhythmPatterns.resolveBarSteps(cfg, 1, 4);
+  assert.equal(bar0.includes('X'), false);
+  assert.equal(bar1.includes('X'), true);
+
+  // Forbidden low bass pitch detection: D major must flag open low E (pc=4)
+  const dChord = Chords.parseChord('D', { root: 'D', mode: 'major' });
+  const dProfile = RhythmPatterns.getChordStringProfile(dChord);
+  assert.ok(dProfile.forbiddenLowPcs.includes(4), 'D major should flag low E2 (pc=4) bleed');
+
+  const events = RhythmPatterns.getExpectedEventsForBar(bar0, 2.0, 0.5, 4, dChord);
+  assert.ok(events.length >= 5);
+  assert.equal(events[0].expectedTimeSec, 2.0);
+  assert.equal(events[0].direction, 'down');
+});
+
+test('Phase 10: RhythmDetector separates Down/Up strums across chords, detects mute & low-E bleed, and calibrates latency', () => {
+  const Chords = require('../js/chords.js');
+  const RhythmPatterns = require('../js/rhythm-patterns.js');
+  const RhythmDetector = require('../js/rhythm-detector.js');
+  const sr = 48000;
+
+  // Down vs Up across 4 iconic chords
+  for (const sym of ['Am', 'D', 'G', 'E']) {
+    const ch = Chords.parseChord(sym, { root: 'C', mode: 'major' });
+    const notes = Chords.buildGuitarVoicing(ch);
+    const downSig = RhythmDetector.synthesizeSingleStrum(sr, notes, 'down', { durationSec: 0.24, seed: sym.charCodeAt(0) * 11 });
+    const upSig = RhythmDetector.synthesizeSingleStrum(sr, notes, 'up', { durationSec: 0.24, seed: sym.charCodeAt(0) * 17 });
+    const downRes = RhythmDetector.analyzeStrumSnippet(downSig, sr, { chord: ch });
+    const upRes = RhythmDetector.analyzeStrumSnippet(upSig, sr, { chord: ch });
+    assert.equal(downRes.direction, 'down', `Expected DOWN on ${sym}, got ${downRes.direction}`);
+    assert.ok(downRes.directionConfidence >= 0.6, `Expected conf >= 0.6 on ${sym} down, got ${downRes.directionConfidence}`);
+    assert.equal(upRes.direction, 'up', `Expected UP on ${sym}, got ${upRes.direction}`);
+    assert.ok(upRes.directionConfidence >= 0.6, `Expected conf >= 0.6 on ${sym} up, got ${upRes.directionConfidence}`);
+  }
+
+  // Percussive mute chuck (X)
+  const am = Chords.parseChord('Am', { root: 'A', mode: 'minor' });
+  const amNotes = Chords.buildGuitarVoicing(am);
+  const muteSig = RhythmDetector.synthesizeSingleStrum(sr, amNotes, 'down', { durationSec: 0.16, isMute: true, seed: 303 });
+  const muteRes = RhythmDetector.analyzeStrumSnippet(muteSig, sr, { chord: am });
+  assert.equal(muteRes.isMuted, true);
+  assert.ok(muteRes.decayDb > 15);
+
+  // Clean D vs Low-E bleed D
+  const dChord = Chords.parseChord('D', { root: 'D', mode: 'major' });
+  const dNotes = Chords.buildGuitarVoicing(dChord);
+  const dProfile = RhythmPatterns.getChordStringProfile(dChord);
+  const cleanD = RhythmDetector.analyzeStrumSnippet(
+    RhythmDetector.synthesizeSingleStrum(sr, dNotes, 'down', { durationSec: 0.28, seed: 404 }),
+    sr,
+    { chord: dChord, forbiddenLowPcs: dProfile.forbiddenLowPcs }
+  );
+  const bleedD = RhythmDetector.analyzeStrumSnippet(
+    RhythmDetector.synthesizeSingleStrum(sr, dNotes, 'down', { durationSec: 0.28, injectLowEBleed: true, seed: 505 }),
+    sr,
+    { chord: dChord, forbiddenLowPcs: dProfile.forbiddenLowPcs }
+  );
+  assert.equal(cleanD.lowStringBleed, false);
+  assert.ok(cleanD.chordMatchScore >= 0.85);
+  assert.equal(bleedD.lowStringBleed, true);
+  assert.equal(bleedD.bleedNoteName, '6弦 E');
+
+  // Offline onset detection on synthesized bar
+  const steps = ['D', '-', '-', '-', 'X', '-', 'U', '-', '-', '-', 'U', '-', 'D', '-', 'U', '-'];
+  const track = RhythmDetector.synthesizeTestStrumTrack(steps, amNotes, { sampleRate: sr, bpm: 100, beatsPerBar: 4 });
+  const onsets = RhythmDetector.detectOnsetsOffline(track, sr, { profile: 'di' });
+  assert.equal(onsets.length, 6, `Expected 6 detected onsets, got ${onsets.length}`);
+
+  // Latency calibration recovers median offset within ±2ms
+  const calMs = RhythmDetector.calibrateLatencyFromTaps([0.542, 1.039, 1.541, 2.040], [0.5, 1.0, 1.5, 2.0]);
+  assert.ok(Math.abs(calMs - 40) <= 2, `Expected ~40ms calibration, got ${calMs}ms`);
+});
+
+test('Phase 10: RhythmCoach generates actionable Chinese timing, direction, and chord-bleed advice & honors timing-only mode', () => {
+  const RhythmCoach = require('../js/rhythm-coach.js');
+
+  // Case 1: Tight accurate performance -> high score + praise
+  const good = RhythmCoach.createSession({ detectionMode: 'full', latencyOffsetMs: 0 });
+  good.registerExpectedEvents([
+    { stepIndex: 0, beatLabel: '1', expectedTimeSec: 1.0, direction: 'down', chordSymbol: 'Am' },
+    { stepIndex: 4, beatLabel: '2', expectedTimeSec: 1.5, direction: 'down', chordSymbol: 'Am' },
+    { stepIndex: 6, beatLabel: '2&', expectedTimeSec: 1.75, direction: 'up', chordSymbol: 'Am' },
+    { stepIndex: 10, beatLabel: '3&', expectedTimeSec: 2.25, direction: 'up', chordSymbol: 'Am' }
+  ]);
+  good.ingestHit({ onsetTimeSec: 1.004, direction: 'down', directionConfidence: 0.85, chordMatchScore: 0.94, lowStringBleed: false });
+  good.ingestHit({ onsetTimeSec: 1.495, direction: 'down', directionConfidence: 0.82, chordMatchScore: 0.92, lowStringBleed: false });
+  good.ingestHit({ onsetTimeSec: 1.756, direction: 'up', directionConfidence: 0.80, chordMatchScore: 0.91, lowStringBleed: false });
+  good.ingestHit({ onsetTimeSec: 2.248, direction: 'up', directionConfidence: 0.86, chordMatchScore: 0.95, lowStringBleed: false });
+  const goodRep = good.getReport();
+  assert.ok(goodRep.overallScore >= 92, `Expected >=92 for tight strums, got ${goodRep.overallScore}`);
+  assert.ok(goodRep.suggestions.some((s) => s.type === 'praise'));
+
+  // Case 2: Late 2&, reversed 3&, low-E bleed on D
+  const coach = RhythmCoach.createSession({ detectionMode: 'full', latencyOffsetMs: 0 });
+  coach.registerExpectedEvents([
+    { stepIndex: 6, beatLabel: '2&', expectedTimeSec: 1.75, direction: 'up', chordSymbol: 'D' },
+    { stepIndex: 6, beatLabel: '2&', expectedTimeSec: 3.75, direction: 'up', chordSymbol: 'D' },
+    { stepIndex: 10, beatLabel: '3&', expectedTimeSec: 2.25, direction: 'up', chordSymbol: 'D' },
+    { stepIndex: 10, beatLabel: '3&', expectedTimeSec: 4.25, direction: 'up', chordSymbol: 'D' }
+  ]);
+  coach.ingestHit({ onsetTimeSec: 1.788, direction: 'up', directionConfidence: 0.8, chordMatchScore: 0.62, lowStringBleed: true, bleedNoteName: '6弦 E' });
+  coach.ingestHit({ onsetTimeSec: 3.790, direction: 'up', directionConfidence: 0.8, chordMatchScore: 0.65, lowStringBleed: true, bleedNoteName: '6弦 E' });
+  coach.ingestHit({ onsetTimeSec: 2.252, direction: 'down', directionConfidence: 0.85, chordMatchScore: 0.9, lowStringBleed: false });
+  coach.ingestHit({ onsetTimeSec: 4.250, direction: 'down', directionConfidence: 0.82, chordMatchScore: 0.9, lowStringBleed: false });
+  const rep = coach.getReport();
+  assert.ok(rep.suggestions.some((s) => s.type === 'timing' && s.text.includes('2&') && s.text.includes('偏慢')));
+  assert.ok(rep.suggestions.some((s) => s.type === 'direction' && s.text.includes('3&')));
+  assert.ok(rep.suggestions.some((s) => s.type === 'chord' && s.text.includes('6弦 E')));
+
+  // Case 3: Timing-only mode ignores direction & chord penalties
+  const tOnly = RhythmCoach.createSession({ detectionMode: 'timing', latencyOffsetMs: 0 });
+  tOnly.registerExpectedEvents([
+    { stepIndex: 0, beatLabel: '1', expectedTimeSec: 1.0, direction: 'down', chordSymbol: 'D' }
+  ]);
+  tOnly.ingestHit({ onsetTimeSec: 1.002, direction: 'up', directionConfidence: 0.9, chordMatchScore: 0.2, lowStringBleed: true });
+  const tRep = tOnly.getReport();
+  assert.equal(tRep.directionScore, null);
+  assert.equal(tRep.chordScore, null);
+  assert.equal(tRep.overallScore, 100);
 });
 
 

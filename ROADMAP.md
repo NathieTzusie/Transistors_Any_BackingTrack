@@ -155,6 +155,19 @@
   - [x] **零重建 SVG 覆盖层更新（`.fretboard-live-layer`）**：`updateLivePitchOverlay` 仅轻量刷新独立 `<g class="fretboard-live-layer">` 节点（脉冲实心主推环 + 可选虚线等价同音环），确保 30–60fps 流畅追踪。
   - [x] **Live Pitch HUD 状态面板（`#live-pitch-panel`）**：在 `Solo 即兴` 指板抽屉内显示当前音名/频率、主推弦品与同音位置、和弦色彩徽标、音准/推弦偏移条（`Bend +X.X`）以及最近 8 音迷你轨迹条；`试听示例 DI` 亦可直连 `dryTapNode` 实时驱动指板追踪。
   - [x] 完成单元测试（33/33 通过）与浏览器实时追踪实测（零 Console Error），推送至 `origin/main`。
-- **提交记录**：已完成并推送至 `origin/main`（Phase 9 指板实时音符覆盖层与 Live Pitch HUD 面板）
+- **提交记录**：已完成并推送至 `origin/main`（Phase 9 指板实时音符覆盖层与 Live Pitch HUD 面板，`3e7c9c2`）
+
+---
+
+### [x] Phase 10：第五大工作区「节奏扫弦指导 (Rhythm Coach)」· v2.0 收官里程碑
+- **涉及文件**：`js/workspace-modes.js`、`js/audio-engine.js`、`js/rhythm-patterns.js`（新增）、`js/rhythm-detector.js`（新增）、`js/rhythm-coach.js`（新增）、`js/app.js`、`index.html`、`css/style.css`、`tests/run-tests.mjs`、`README.md`
+- **任务清单**：
+  - [x] **扩展五大顶层工作区（`js/workspace-modes.js`）**：新增 `节奏扫弦 (Alt+5)` 独立模式，共享当前和弦进行、BPM、拍号、A–B 局部循环与 DI/Mic 收音预设，内置一键「静音伴奏吉他」防串音。
+  - [x] **内置 12 种经典扫弦库与 A+B 自由组合（`js/rhythm-patterns.js`）**：覆盖 `4/4`、`3/4`、`6/8` 拍号（Pop/Folk、Rock、Funk、Blues Shuffle、Reggae、Bossa、Waltz、Slow Blues），支持单格点击定制（`· / ↓ / ↓> / ↑ / ↑> / ✕`）、A+B 双小节交替组合与一键「示范听扫弦」。
+  - [x] **实时分层声音检测引擎（`js/rhythm-detector.js`）**：基于 `AudioWorklet`（含 `AnalyserNode` 自动回退）做采样级起音检测并截取 115ms 音频片段；纯 JS DSP 支持：`4 拍延迟校准`、高频/低频能量比轨迹区分下扫 `↓`/上扫 `↑`（带置信度门限防误判，8 组经典和弦实测分离度 16/16）、衰减斜率识别切音 `✕`、以及 Goertzel 12 维音级/低音能量检测和弦覆盖与 `6弦 E` 低音误扫。
+  - [x] **教练评分与可执行中文建议（`js/rhythm-coach.js`）**：支持「全维检测（节奏+方向+和弦）」与「仅节奏时机（麦/嘈杂环境推荐）」双模式，提供实时 `Early ← 0 → Late` 偏移散点条、精准到拍位（如 `2&` 偏慢、`3&` 方向错、`D` 和弦误扫 6 弦 E）的中文改进建议，以及无需接琴的「模拟扫弦演示」。
+  - [x] 完成全部 36 项单元测试与五大工作区 + 全局调音器全量浏览器验收（零 Console Error，1280px/1024px 布局整洁），更新 `ROADMAP.md` 与 `README.md` 并推送至 `origin/main`。
+- **提交记录**：已完成并推送至 `origin/main`（Phase 10 节奏扫弦工作区与 v2.0 练习工具形态收官）
+
 
 
