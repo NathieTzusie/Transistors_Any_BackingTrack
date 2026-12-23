@@ -167,7 +167,31 @@
   - [x] **实时分层声音检测引擎（`js/rhythm-detector.js`）**：基于 `AudioWorklet`（含 `AnalyserNode` 自动回退）做采样级起音检测并截取 115ms 音频片段；纯 JS DSP 支持：`4 拍延迟校准`、高频/低频能量比轨迹区分下扫 `↓`/上扫 `↑`（带置信度门限防误判，8 组经典和弦实测分离度 16/16）、衰减斜率识别切音 `✕`、以及 Goertzel 12 维音级/低音能量检测和弦覆盖与 `6弦 E` 低音误扫。
   - [x] **教练评分与可执行中文建议（`js/rhythm-coach.js`）**：支持「全维检测（节奏+方向+和弦）」与「仅节奏时机（麦/嘈杂环境推荐）」双模式，提供实时 `Early ← 0 → Late` 偏移散点条、精准到拍位（如 `2&` 偏慢、`3&` 方向错、`D` 和弦误扫 6 弦 E）的中文改进建议，以及无需接琴的「模拟扫弦演示」。
   - [x] 完成全部 36 项单元测试与五大工作区 + 全局调音器全量浏览器验收（零 Console Error，1280px/1024px 布局整洁），更新 `ROADMAP.md` 与 `README.md` 并推送至 `origin/main`。
-- **提交记录**：已完成并推送至 `origin/main`（Phase 10 节奏扫弦工作区与 v2.0 练习工具形态收官）
+- **提交记录**：已完成并推送至 `origin/main`（Phase 10 节奏扫弦工作区与 v2.0 练习工具形态收官，`ebcd8ed`）
+
+---
+
+### [x] Phase 11A：全局 4弦 / 5弦贝斯模式（低频 B0 DSP、贝斯调音器、指板、效果台与 TAB/MIDI）
+- **涉及文件**：`js/pitch-analyzer.js`、`js/tuner.js`、`js/fretboard.js`、`js/guitar-rig.js`、`js/recorder.js`、`js/solo-transcriber.js`、`js/midi-export.js`、`js/app.js`、`index.html`、`css/style.css`、`tests/run-tests.mjs`
+- **任务清单**：
+  - [x] **全局乐器模式切换器（`#instrument-mode-select`）**：顶栏支持 `吉他 (6弦)` / `4弦贝斯 (EADG)` / `5弦贝斯 (BEADG)` 一键切换并持久化，进入贝斯模式自动静音伴奏贝斯轨、切回吉他自动恢复。
+  - [x] **4× 降采样低频 YIN 基频检测（`js/pitch-analyzer.js`）**：`createLiveAnalyzer` 升级 `fftSize = 8192`，对贝斯模式实施 2-pass 低通 + 4× 降采样，`B0 (30.87 Hz)` – `G2 (98.0 Hz)` 实测误差 `< 0.06¢`。
+  - [x] **贝斯调音器（`js/tuner.js`）**：新增 6 套 4/5 弦贝斯定弦预设（Standard / Drop D / Eb / D Standard / 5弦 BEADG / 5弦 Drop A）；低音 `midi <= 38` 参考音自动叠加 2 次谐波确保笔记本/iPad 外放清晰可听。
+  - [x] **4/5 弦指板与 Live Pitch 追踪（`js/fretboard.js`）**：自适应 4/5/6 弦 SVG 渲染与粗细弦径，贝斯模式自动隐藏 CAGED 锁定；`试听示例 DI` 可生成并实时回放 Bass DI 驱动指板追踪。
+  - [x] **贝斯效果台 / 转谱 / MIDI**：新增 `Ampeg 8x10 Bass Cab` IR（默认 `bypass + bass810` 与 `60/400/2500 Hz` EQ）、4/5 线谱 ASCII/HTML TAB 转谱，以及 GM Program `33`（`Electric Bass (Finger)` / `'Electric Bass Solo'`）MIDI 导出。
+  - [x] 完成全部 37 项单元测试并推送至 `origin/main`。
+- **提交记录**：已完成并推送至 `origin/main`（Phase 11A 全局 4/5 弦贝斯模式与低频 DSP，`f35464d`）
+
+---
+
+### [x] Phase 11B：第五工作区变形「贝斯律动教练 (Bass Groove Coach)」
+- **涉及文件**：`js/bass-grooves.js`（新增）、`js/audio-engine.js`、`js/rhythm-detector.js`、`js/rhythm-coach.js`、`js/app.js`、`index.html`、`css/style.css`、`tests/run-tests.mjs`、`README.md`、`ROADMAP.md`
+- **任务清单**：
+  - [x] **10 套经典贝斯律动库（`js/bass-grooves.js`）**：覆盖 `4/4`、`3/4`、`6/8`（Rock 8th、Pop Root-5th、Funk Pocket、Disco Octave、Blues Walking、Neo-Soul、Reggae One-Drop、Metal Gallop、Waltz 3/4、Slow Blues 6/8），支持 `· / R / 5 / 8 / 3 / 7 / ✕` 音级定制与 A+B 组合，自动按当前和弦大小调与 4/5 弦音域解算目标音符（如 `B0`、`E1`、`Am` 小三 `C2` vs `A` 大三 `C#2`）。
+  - [x] **贝斯示范与低频律动检测 DSP（`js/audio-engine.js` + `js/rhythm-detector.js`）**：新增 `auditionBassPattern` 试听示范；`AudioWorklet` 支持动态 `165ms` 贝斯采样窗口（回退 `fftSize = 8192`）；`analyzeBassGrooveSnippet` 融合衰减闷音检测与降采样 YIN 音高判别（`B0` / `E1` / `A1` / 错音 / Ghost 闷音全维度精准识别）。
+  - [x] **贝斯口袋与音高教练报告（`js/rhythm-coach.js`）**：支持 `coachKind: 'bass'`，输出综合 / 节奏 / 闷音 / 音高四项得分、实时偏移散点条以及 Kick-Bass 口袋拖抢拍、错音提示（如 `D` 和弦检测到 `D#1`，应为 `D1`）与 Ghost 闷音紧致度建议。
+  - [x] **第五工作区无感变形与全量验收**：切至贝斯模式时 `节奏扫弦` 自动变为 `贝斯律动`，提供 `模拟贝斯律动演示` 与 `静音伴奏贝斯`；38/38 单元测试全部通过，浏览器 QA 覆盖 6 弦吉他 / 4 弦贝斯 / 5 弦贝斯及 1280px/1024px 响应式布局（零 Console Error）。
+- **提交记录**：已完成并推送至 `origin/main`（Phase 11B 贝斯律动教练工作区与文档更新）
 
 
 

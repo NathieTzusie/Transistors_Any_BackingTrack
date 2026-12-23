@@ -2146,6 +2146,80 @@ test('Phase 11A: Bass Mode supports decimated B0-G2 YIN (<0.5¢), 4/5-string Fre
   assert.equal(hasProg33, true, 'Expected GM Program Change 0xC0 33 for Electric Bass (Finger)');
 });
 
+test('Phase 11B: BassGrooves presets/target resolution, Bass Groove DSP pitch/mute detection, and RhythmCoach bass grading', () => {
+  const Chords = require('../js/chords.js');
+  const BassGrooves = require('../js/bass-grooves.js');
+  const RhythmDetector = require('../js/rhythm-detector.js');
+  const RhythmCoach = require('../js/rhythm-coach.js');
+
+  // Presets cover 4/4, 3/4, 6/8
+  assert.ok(BassGrooves.PRESETS.length >= 10);
+  assert.ok(BassGrooves.getPresetsForTimeSig(4).length >= 8);
+  assert.ok(BassGrooves.getPresetsForTimeSig(3).length >= 1);
+  assert.ok(BassGrooves.getPresetsForTimeSig(6).length >= 1);
+
+  // Target note resolution for 4-string & 5-string bass
+  const bMaj = Chords.parseChord('B', { root: 'B', mode: 'major' });
+  const eMin = Chords.parseChord('Em', { root: 'E', mode: 'minor' });
+  const am = Chords.parseChord('Am', { root: 'A', mode: 'minor' });
+  const aMaj = Chords.parseChord('A', { root: 'A', mode: 'major' });
+
+  assert.equal(BassGrooves.resolveTargetNoteForToken('R', bMaj, 'bass5').midi, 23); // B0
+  assert.equal(BassGrooves.resolveTargetNoteForToken('R', eMin, 'bass4').midi, 28); // E1
+  assert.equal(BassGrooves.resolveTargetNoteForToken('3', am, 'bass4').pc, 0);      // C (minor 3rd)
+  assert.equal(BassGrooves.resolveTargetNoteForToken('3', aMaj, 'bass4').pc, 1);    // C# (major 3rd)
+  assert.equal(BassGrooves.resolveTargetNoteForToken('X', am, 'bass4').isMute, true);
+
+  // Expected bar events
+  const rock8 = BassGrooves.getPresetById('rock-8th');
+  const evs = BassGrooves.getExpectedBassEventsForBar(rock8.steps, 2.0, 0.5, 4, eMin, 'bass4');
+  assert.equal(evs.length, 8);
+  assert.equal(evs[0].targetMidi, 28);
+  assert.equal(evs[0].direction, 'note');
+
+  // Bass Groove DSP pitch & mute analysis within SNIPPET_DURATION_BASS_SEC (165ms)
+  const sr = 48000;
+  const len = Math.floor(sr * RhythmDetector.SNIPPET_DURATION_BASS_SEC);
+  for (const [midi, inst, targetPc] of [[28, 'bass4', 4], [33, 'bass4', 9], [23, 'bass5', 11]]) {
+    const sig = RhythmDetector.synthesizeSingleBassNote(sr, midi, { durationSec: 0.165 }).subarray(0, len);
+    const res = RhythmDetector.analyzeBassGrooveSnippet(sig, sr, { instrument: inst, targetPc, chordPcs: [4, 7, 11] });
+    assert.equal(res.isMuted, false);
+    assert.equal(res.pitchDetected, true);
+    assert.equal(res.pitchOk, true);
+    assert.equal(res.pitchScore, 1);
+  }
+  const wrongSig = RhythmDetector.synthesizeSingleBassNote(sr, 29, { durationSec: 0.165 }).subarray(0, len); // F1 vs E1
+  const wrongRes = RhythmDetector.analyzeBassGrooveSnippet(wrongSig, sr, { instrument: 'bass4', targetPc: 4, chordPcs: [4, 7, 11] });
+  assert.equal(wrongRes.pitchOk, false);
+  assert.equal(wrongRes.pitchScore, 0);
+  assert.equal(wrongRes.detectedNoteName, 'F1');
+
+  const muteSig = RhythmDetector.synthesizeSingleBassNote(sr, 28, { isMute: true, durationSec: 0.165 }).subarray(0, len);
+  const muteRes = RhythmDetector.analyzeBassGrooveSnippet(muteSig, sr, { instrument: 'bass4' });
+  assert.equal(muteRes.isMuted, true);
+
+  // RhythmCoach bass mode grading & Chinese suggestions
+  const coach = RhythmCoach.createSession({ coachKind: 'bass', detectionMode: 'full', latencyOffsetMs: 0 });
+  coach.registerExpectedEvents([
+    { stepIndex: 0, beatLabel: '1', expectedTimeSec: 1.0, direction: 'note', targetNoteName: 'E1', chordSymbol: 'Em' },
+    { stepIndex: 2, beatLabel: '&', expectedTimeSec: 1.25, direction: 'note', targetNoteName: 'E1', chordSymbol: 'Em' },
+    { stepIndex: 4, beatLabel: '2', expectedTimeSec: 1.5, direction: 'mute', targetNoteName: '✕', chordSymbol: 'Em' },
+    { stepIndex: 6, beatLabel: '2&', expectedTimeSec: 1.75, direction: 'note', targetNoteName: 'B1', chordSymbol: 'Em' }
+  ]);
+  coach.ingestHit({ onsetTimeSec: 1.003, pitchDetected: true, pitchOk: true, pitchScore: 1, detectedNoteName: 'E1' });
+  coach.ingestHit({ onsetTimeSec: 1.288, pitchDetected: true, pitchOk: true, pitchScore: 1, detectedNoteName: 'E1' }); // +38ms late
+  coach.ingestHit({ onsetTimeSec: 1.502, isMuted: true });
+  coach.ingestHit({ onsetTimeSec: 1.751, pitchDetected: true, pitchOk: false, pitchScore: 0, detectedNoteName: 'C2' }); // wrong note
+  const rep = coach.getReport();
+  assert.equal(rep.coachKind, 'bass');
+  assert.equal(rep.muteScore, 100);
+  assert.ok(rep.pitchScore < 80, `Expected penalized pitchScore with 1/3 wrong note, got ${rep.pitchScore}`);
+  assert.ok(rep.timingScore < 100);
+  assert.ok(rep.overallScore > 0 && rep.overallScore < 100);
+  assert.ok(rep.suggestions.some((s) => s.type === 'timing' && s.text.includes('偏拖')));
+  assert.ok(rep.suggestions.some((s) => s.type === 'pitch' && s.text.includes('C2') && s.text.includes('B1')));
+});
+
 
 
 

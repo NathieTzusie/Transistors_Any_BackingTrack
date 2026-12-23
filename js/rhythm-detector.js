@@ -7,8 +7,9 @@
 
   const ONSET_REFRACTORY_SEC = 0.105;
   const SNIPPET_DURATION_SEC = 0.115;
+  const SNIPPET_DURATION_BASS_SEC = 0.165;
 
-  // Lightweight AudioWorklet processor: sample-accurate onset detector posting 115ms snippets
+  // Lightweight AudioWorklet processor: sample-accurate onset detector posting 115ms (guitar) or 165ms (bass) snippets
   const RHYTHM_WORKLET_CODE = `
     class RhythmOnsetProcessor extends AudioWorkletProcessor {
       constructor() {
@@ -37,6 +38,13 @@
             this._running = true;
             if (typeof msg.rmsGateDb === 'number') this._rmsGateDb = msg.rmsGateDb;
             if (typeof msg.onsetDbJump === 'number') this._onsetDbJump = msg.onsetDbJump;
+            if (typeof msg.snippetSamples === 'number') {
+              const clamped = Math.max(Math.floor(sampleRate * 0.08), Math.min(Math.floor(sampleRate * 0.18), Math.floor(msg.snippetSamples)));
+              if (clamped !== this._captureLen) {
+                this._captureLen = clamped;
+                this._captureBuf = new Float32Array(this._captureLen);
+              }
+            }
             this._prevRmsDb = -100;
             this._cooldown = 0;
             this._capturing = false;
@@ -46,6 +54,15 @@
           } else if (msg.type === 'config') {
             if (typeof msg.rmsGateDb === 'number') this._rmsGateDb = msg.rmsGateDb;
             if (typeof msg.onsetDbJump === 'number') this._onsetDbJump = msg.onsetDbJump;
+            if (typeof msg.snippetSamples === 'number') {
+              const clamped = Math.max(Math.floor(sampleRate * 0.08), Math.min(Math.floor(sampleRate * 0.18), Math.floor(msg.snippetSamples)));
+              if (clamped !== this._captureLen) {
+                this._captureLen = clamped;
+                this._captureBuf = new Float32Array(this._captureLen);
+                this._capturing = false;
+                this._capturePos = 0;
+              }
+            }
           }
         };
       }
@@ -580,11 +597,174 @@
     return track;
   }
 
+  function synthesizeSingleBassNote(sampleRate, midi, opts) {
+    const options = opts || {};
+    const sr = Math.max(8000, Number(sampleRate) || 48000);
+    const isMute = Boolean(options.isMute);
+    const durationSec = Number(options.durationSec) || (isMute ? 0.165 : 0.22);
+    const len = Math.max(512, Math.floor(sr * durationSec));
+    const out = new Float32Array(len);
+    let seed = (options.seed || (Math.round(midi || 28) * 193 + 17)) >>> 0;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0xffffffff;
+    };
+
+    if (isMute) {
+      // Fast-decaying damped bass ghost thump (~95-140Hz transient + finger click)
+      for (let i = 0; i < len; i++) {
+        const t = i / sr;
+        const env = Math.exp(-t * 48);
+        const body = Math.sin(2 * Math.PI * 105 * t) * 0.72 + Math.sin(2 * Math.PI * 210 * t) * 0.28;
+        const click = (rand() * 2 - 1) * Math.exp(-t * 140) * 0.45;
+        out[i] = (body * env + click) * 0.65;
+      }
+      return out;
+    }
+
+    const safeMidi = Number.isFinite(midi) ? midi : 28;
+    const freq = PitchAnalyzer.midiToFreq(safeMidi, 440);
+    const period = Math.max(12, Math.round(sr / Math.max(25, freq)));
+    const ring = new Float32Array(period);
+    for (let k = 0; k < period; k++) {
+      const phase = (2 * Math.PI * k) / period;
+      ring[k] = 0.68 * Math.sin(phase) + 0.24 * Math.sin(2 * phase) + 0.08 * (rand() * 2 - 1);
+    }
+
+    let p = 0;
+    let prev = 0;
+    const damp = 0.9991;
+    const raw = new Float32Array(len);
+    for (let i = 0; i < len; i++) {
+      const nextP = (p + 1) % period;
+      const v = (ring[p] * 0.56 + prev * 0.44) * damp;
+      prev = ring[p];
+      ring[p] = v;
+      p = nextP;
+      const t = i / sr;
+      // Blend pure fundamental + 2nd harmonic sustain for steady pitch tracking even on low B0
+      const sustain = (0.72 * Math.sin(2 * Math.PI * freq * t) + 0.26 * Math.sin(4 * Math.PI * freq * t)) * Math.exp(-t * 2.2);
+      const env = Math.min(1, t / 0.004) * Math.exp(-t * 1.4);
+      raw[i] = (v * 0.42 + sustain * 0.58) * env;
+    }
+
+    let peak = 0;
+    for (let i = 0; i < len; i++) {
+      const a = Math.abs(raw[i]);
+      if (a > peak) peak = a;
+    }
+    const scale = peak > 1e-6 ? 0.68 / peak : 1;
+    for (let i = 0; i < len; i++) out[i] = raw[i] * scale;
+    return out;
+  }
+
+  function analyzeBassGrooveSnippet(snippet, sampleRate, opts) {
+    const options = opts || {};
+    const sr = Math.max(8000, Number(sampleRate) || 48000);
+    const start = Math.max(0, Math.floor(options.preSamples || 0));
+    const inst = (options.instrument === 'bass5') ? 'bass5' : 'bass4';
+    const profile = options.profile || 'di';
+    const a4Hz = Number(options.a4Hz) > 200 ? Number(options.a4Hz) : 440;
+
+    if (!snippet || snippet.length < 512) {
+      return {
+        isMuted: false,
+        decayDb: 0,
+        muteConfidence: 0,
+        pitchDetected: false,
+        detectedMidi: -1,
+        detectedPc: -1,
+        detectedNoteName: '',
+        detectedFreq: 0,
+        pitchOk: false,
+        inChord: false,
+        pitchScore: 0
+      };
+    }
+
+    // Bass mute/ghost note decay check
+    const earlyEnd = Math.min(snippet.length, start + Math.floor(sr * 0.030));
+    const tailStart = Math.min(snippet.length, start + Math.floor(sr * 0.060));
+    const tailEnd = Math.min(snippet.length, start + Math.floor(sr * 0.130));
+    const earlyRms = computeRms(snippet, start, earlyEnd);
+    const tailRms = computeRms(snippet, tailStart, Math.max(tailStart + 1, tailEnd));
+    const decayDb = earlyRms > 1e-6
+      ? Math.round(20 * Math.log10(earlyRms / Math.max(1e-6, tailRms)) * 10) / 10
+      : 0;
+    const isMuted = decayDb >= 10.5;
+    const muteConfidence = isMuted
+      ? Math.min(0.96, 0.58 + (decayDb - 10.5) * 0.04)
+      : Math.max(0.05, Math.min(0.45, decayDb / 24));
+
+    // Pitch detection on post-attack bass snippet using decimated low-B0 YIN
+    const attackSkip = Math.min(Math.floor(sr * 0.012), Math.max(0, snippet.length - 4096));
+    const pitchStart = Math.min(Math.max(0, start + attackSkip), Math.max(0, snippet.length - 2048));
+    const pitchSlice = snippet.subarray(pitchStart);
+    const pitch = PitchAnalyzer.detectPitchYinRealtime(pitchSlice, sr, {
+      instrument: inst,
+      profile,
+      a4Hz,
+      minClarity: 0.65
+    });
+
+    const targetPc = typeof options.targetPc === 'number' && options.targetPc >= 0
+      ? ((options.targetPc % 12) + 12) % 12
+      : -1;
+    const chordPcSet = new Set(
+      Array.isArray(options.chordPcs)
+        ? options.chordPcs.map((pc) => ((pc % 12) + 12) % 12)
+        : []
+    );
+
+    let pitchDetected = false;
+    let detectedMidi = -1;
+    let detectedPc = -1;
+    let detectedNoteName = '';
+    let detectedFreq = 0;
+    let pitchOk = false;
+    let inChord = false;
+    let pitchScore = 0;
+
+    if (pitch && pitch.detected && pitch.midi >= 0) {
+      pitchDetected = true;
+      detectedMidi = pitch.midi;
+      detectedPc = ((pitch.midi % 12) + 12) % 12;
+      detectedFreq = pitch.freq;
+      const noteInfo = PitchAnalyzer.midiToNoteInfo(pitch.midi, { a4Hz });
+      detectedNoteName = noteInfo ? noteInfo.fullName : '';
+      if (targetPc >= 0) {
+        pitchOk = detectedPc === targetPc;
+        inChord = pitchOk || chordPcSet.has(detectedPc);
+        pitchScore = pitchOk ? 1 : (inChord ? 0.65 : 0);
+      } else {
+        pitchOk = true;
+        inChord = true;
+        pitchScore = 1;
+      }
+    }
+
+    return {
+      isMuted,
+      decayDb,
+      muteConfidence: Math.round(muteConfidence * 100) / 100,
+      pitchDetected,
+      detectedMidi,
+      detectedPc,
+      detectedNoteName,
+      detectedFreq,
+      pitchOk,
+      inChord,
+      pitchScore
+    };
+  }
+
   // Real-time Web Audio listener attaching AudioWorklet (with AnalyserNode fallback)
   async function attachRealtimeDetector(audioCtx, sourceNode, opts) {
     const options = opts || {};
     const onOnset = typeof options.onOnset === 'function' ? options.onOnset : () => {};
     const profile = PitchAnalyzer.getCaptureProfile(options.profile || 'di');
+    const isBass = options.instrument === 'bass4' || options.instrument === 'bass5';
+    const targetSnippetSec = isBass ? SNIPPET_DURATION_BASS_SEC : SNIPPET_DURATION_SEC;
     let workletNode = null;
     let fallbackTimer = null;
     let analyser = null;
@@ -619,7 +799,8 @@
         workletNode.port.postMessage({
           type: 'start',
           rmsGateDb: profile.rmsGateDb + 2,
-          onsetDbJump: profile.onsetDbJump
+          onsetDbJump: profile.onsetDbJump,
+          snippetSamples: Math.floor(audioCtx.sampleRate * targetSnippetSec)
         });
         mode = 'worklet';
 
@@ -647,7 +828,7 @@
 
     // Fallback: AnalyserNode polling (~12ms)
     analyser = audioCtx.createAnalyser();
-    analyser.fftSize = 2048;
+    analyser.fftSize = isBass ? 8192 : 2048;
     analyser.smoothingTimeConstant = 0;
     sourceNode.connect(analyser);
     const buf = new Float32Array(analyser.fftSize);
@@ -688,14 +869,17 @@
   const RhythmDetectorAPI = {
     ONSET_REFRACTORY_SEC,
     SNIPPET_DURATION_SEC,
+    SNIPPET_DURATION_BASS_SEC,
     RHYTHM_WORKLET_CODE,
     detectOnsetsOffline,
     classifyStrumDirection,
     classifyPercussiveMute,
     evaluateChordCoverage,
     analyzeStrumSnippet,
+    analyzeBassGrooveSnippet,
     calibrateLatencyFromTaps,
     synthesizeSingleStrum,
+    synthesizeSingleBassNote,
     synthesizeTestStrumTrack,
     attachRealtimeDetector
   };

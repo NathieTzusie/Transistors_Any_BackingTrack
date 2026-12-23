@@ -1,7 +1,7 @@
 (function (root) {
   'use strict';
 
-  const { Chords, SongForm, HarmonyAdvisor, LeadSheet, Patterns, AudioEngine, Fretboard, Storage, SpeedTrainer, GuitarRig, PitchAnalyzer, Tuner, RhythmPatterns, RhythmDetector, RhythmCoach, Recorder, SoloTranscriber, MidiExport, EarTrainer, WorkspaceModes } = root.BackingTrack;
+  const { Chords, SongForm, HarmonyAdvisor, LeadSheet, Patterns, AudioEngine, Fretboard, Storage, SpeedTrainer, GuitarRig, PitchAnalyzer, Tuner, RhythmPatterns, BassGrooves, RhythmDetector, RhythmCoach, Recorder, SoloTranscriber, MidiExport, EarTrainer, WorkspaceModes } = root.BackingTrack;
 
   const MAX_MAIN_BARS = 16;
   const CAPTURE_PROFILE_KEY = 'transistor_backing_capture_profile_v1';
@@ -72,6 +72,10 @@
     rhythmComboEnabled: false,
     rhythmStepsA: RhythmPatterns ? RhythmPatterns.getPresetById('folk-island').steps.slice() : [],
     rhythmStepsB: RhythmPatterns ? RhythmPatterns.getPresetById('folk-chuck').steps.slice() : [],
+    bassPresetAId: 'rock-8th',
+    bassPresetBId: 'funk-pocket',
+    bassStepsA: BassGrooves ? BassGrooves.getPresetById('rock-8th').steps.slice() : [],
+    bassStepsB: BassGrooves ? BassGrooves.getPresetById('funk-pocket').steps.slice() : [],
     rhythmDetectMode: 'full',
     rhythmLatencyMs: 0,
     rhythmMuteBackingGuitar: true,
@@ -130,6 +134,7 @@
   function cacheElements() {
     const ids = [
       'instrument-mode-select', 'brand-sub-text', 'solo-stream-title',
+      'tab-btn-rhythm', 'rhythm-panel-title', 'rhythm-score-lbl-3', 'rhythm-score-lbl-4',
       'workspace-mode-tabs', 'mode-panel-create', 'mode-panel-solo', 'mode-panel-speed', 'mode-panel-ear', 'mode-panel-rhythm',
       'rhythm-section-status', 'rhythm-detector-badge', 'rhythm-ab-start', 'rhythm-ab-end', 'btn-rhythm-ab-clear',
       'btn-rhythm-mute-backing-gtr', 'rhythm-chord-strip', 'btn-rhythm-input', 'rhythm-capture-profile',
@@ -4446,6 +4451,12 @@
     lastVisualChordKey = '';
     updateSoloStageDisplay(engine.isPlaying() ? engine.getVisualPosition() : null);
 
+    if (wasBass !== nowBass) {
+      stopRhythmDemo();
+      if (state.rhythmCoachingActive) stopRhythmCoaching({ silent: true });
+    }
+    syncRhythmCoachForInstrument();
+
     if (!(opts && opts.silent)) {
       const label = next === 'bass4' ? '4弦贝斯 (EADG)' : (next === 'bass5' ? '5弦贝斯 (BEADG)' : '吉他 (6弦)');
       showToast(nowBass
@@ -4793,32 +4804,57 @@
   }
 
   function syncRhythmPresetsForTimeSig() {
-    if (!RhythmPatterns) return;
-    const list = RhythmPatterns.getPresetsForTimeSig(state.beatsPerBar);
+    const bass = isBassMode();
+    const mod = bass ? BassGrooves : RhythmPatterns;
+    if (!mod) return;
+    const list = mod.getPresetsForTimeSig(state.beatsPerBar);
     const optsHtml = list.map((p) => (
       `<option value="${escapeAttr(p.id)}">[${escapeHtml(p.genre)}] ${escapeHtml(p.name)}</option>`
     )).join('');
 
-    if (el['rhythm-preset-select']) {
-      el['rhythm-preset-select'].innerHTML = optsHtml;
-      if (!list.some((p) => p.id === state.rhythmPresetAId)) {
-        state.rhythmPresetAId = list[0].id;
-        state.rhythmStepsA = list[0].steps.slice();
+    if (bass) {
+      if (el['rhythm-preset-select']) {
+        el['rhythm-preset-select'].innerHTML = optsHtml;
+        if (!list.some((p) => p.id === state.bassPresetAId)) {
+          state.bassPresetAId = list[0].id;
+          state.bassStepsA = list[0].steps.slice();
+        }
+        el['rhythm-preset-select'].value = state.bassPresetAId;
       }
-      el['rhythm-preset-select'].value = state.rhythmPresetAId;
-    }
-    if (el['rhythm-preset-b-select']) {
-      el['rhythm-preset-b-select'].innerHTML = optsHtml;
-      if (!list.some((p) => p.id === state.rhythmPresetBId)) {
-        const fallbackB = list[Math.min(1, list.length - 1)] || list[0];
-        state.rhythmPresetBId = fallbackB.id;
-        state.rhythmStepsB = fallbackB.steps.slice();
+      if (el['rhythm-preset-b-select']) {
+        el['rhythm-preset-b-select'].innerHTML = optsHtml;
+        if (!list.some((p) => p.id === state.bassPresetBId)) {
+          const fallbackB = list[Math.min(1, list.length - 1)] || list[0];
+          state.bassPresetBId = fallbackB.id;
+          state.bassStepsB = fallbackB.steps.slice();
+        }
+        el['rhythm-preset-b-select'].value = state.bassPresetBId;
+        el['rhythm-preset-b-select'].classList.toggle('hidden', !state.rhythmComboEnabled);
       }
-      el['rhythm-preset-b-select'].value = state.rhythmPresetBId;
-      el['rhythm-preset-b-select'].classList.toggle('hidden', !state.rhythmComboEnabled);
+      state.bassStepsA = mod.adaptStepsLength(state.bassStepsA, state.beatsPerBar);
+      state.bassStepsB = mod.adaptStepsLength(state.bassStepsB, state.beatsPerBar);
+    } else {
+      if (el['rhythm-preset-select']) {
+        el['rhythm-preset-select'].innerHTML = optsHtml;
+        if (!list.some((p) => p.id === state.rhythmPresetAId)) {
+          state.rhythmPresetAId = list[0].id;
+          state.rhythmStepsA = list[0].steps.slice();
+        }
+        el['rhythm-preset-select'].value = state.rhythmPresetAId;
+      }
+      if (el['rhythm-preset-b-select']) {
+        el['rhythm-preset-b-select'].innerHTML = optsHtml;
+        if (!list.some((p) => p.id === state.rhythmPresetBId)) {
+          const fallbackB = list[Math.min(1, list.length - 1)] || list[0];
+          state.rhythmPresetBId = fallbackB.id;
+          state.rhythmStepsB = fallbackB.steps.slice();
+        }
+        el['rhythm-preset-b-select'].value = state.rhythmPresetBId;
+        el['rhythm-preset-b-select'].classList.toggle('hidden', !state.rhythmComboEnabled);
+      }
+      state.rhythmStepsA = mod.adaptStepsLength(state.rhythmStepsA, state.beatsPerBar);
+      state.rhythmStepsB = mod.adaptStepsLength(state.rhythmStepsB, state.beatsPerBar);
     }
-    state.rhythmStepsA = RhythmPatterns.adaptStepsLength(state.rhythmStepsA, state.beatsPerBar);
-    state.rhythmStepsB = RhythmPatterns.adaptStepsLength(state.rhythmStepsB, state.beatsPerBar);
     if (el['rhythm-grid-b-wrap']) {
       el['rhythm-grid-b-wrap'].classList.toggle('hidden', !state.rhythmComboEnabled);
     }
@@ -4833,41 +4869,62 @@
     if (tok === 'D') return 'tok-D';
     if (tok === 'U') return 'tok-U';
     if (tok === 'X') return 'tok-X';
+    if (tok === 'R') return 'tok-R';
+    if (tok === '5') return 'tok-5';
+    if (tok === '8') return 'tok-8';
+    if (tok === '3') return 'tok-3';
+    if (tok === '7') return 'tok-7';
     return '';
   }
 
   function renderSingleRhythmGrid(container, steps, gridId) {
-    if (!container || !RhythmPatterns) return;
-    const labels = RhythmPatterns.getStepLabels(state.beatsPerBar);
+    const bass = isBassMode();
+    const mod = bass ? BassGrooves : RhythmPatterns;
+    if (!container || !mod) return;
+    const labels = mod.getStepLabels(state.beatsPerBar);
     const stepCount = steps.length;
     const subsPerBeat = Math.max(1, Math.round(stepCount / state.beatsPerBar));
+    const activeChord = bass ? getRhythmActiveChord(0) : null;
     container.classList.toggle('cols-12', stepCount === 12);
     container.innerHTML = steps.map((tok, idx) => {
-      const sym = RhythmPatterns.getStepDisplaySymbol(tok);
-      const isAccent = tok === 'D>' || tok === 'U>';
+      const sym = mod.getStepDisplaySymbol(tok);
       const isBeatStart = (idx % subsPerBeat) === 0;
       const cls = ['rhythm-step-cell', stepTokenClass(tok)];
       if (isBeatStart) cls.push('is-beat-start');
+      let subLabel = '';
+      if (bass && BassGrooves) {
+        const tgt = BassGrooves.resolveTargetNoteForToken(tok, activeChord, state.instrumentMode);
+        subLabel = tgt ? (tgt.isMute ? '闷' : tgt.noteName) : '';
+      } else {
+        const isAccent = tok === 'D>' || tok === 'U>';
+        subLabel = isAccent ? '>' : (tok === 'X' ? '闷' : '');
+      }
+      const title = bass ? '点击切换该拍贝斯音级 / 闷音' : '点击切换该拍扫弦动作';
       return (
-        `<button type="button" class="${cls.join(' ')}" data-rhythm-grid="${gridId}" data-step-idx="${idx}" title="点击切换该拍扫弦动作">` +
+        `<button type="button" class="${cls.join(' ')}" data-rhythm-grid="${gridId}" data-step-idx="${idx}" title="${title}">` +
         `<span class="rhythm-step-lbl">${escapeHtml(labels[idx] || '')}</span>` +
         `<span class="rhythm-step-sym">${sym}</span>` +
-        `<span class="rhythm-step-accent">${isAccent ? '>' : (tok === 'X' ? '闷' : '')}</span>` +
+        `<span class="rhythm-step-accent">${escapeHtml(subLabel)}</span>` +
         `</button>`
       );
     }).join('');
   }
 
   function renderRhythmGrids() {
-    renderSingleRhythmGrid(el['rhythm-grid-a'], state.rhythmStepsA, 'A');
-    renderSingleRhythmGrid(el['rhythm-grid-b'], state.rhythmStepsB, 'B');
+    if (isBassMode()) {
+      renderSingleRhythmGrid(el['rhythm-grid-a'], state.bassStepsA, 'A');
+      renderSingleRhythmGrid(el['rhythm-grid-b'], state.bassStepsB, 'B');
+    } else {
+      renderSingleRhythmGrid(el['rhythm-grid-a'], state.rhythmStepsA, 'A');
+      renderSingleRhythmGrid(el['rhythm-grid-b'], state.rhythmStepsB, 'B');
+    }
   }
 
   function clearRhythmStepHitMarks() {
     [el['rhythm-grid-a'], el['rhythm-grid-b']].forEach((g) => {
       if (!g) return;
       g.querySelectorAll('.rhythm-step-cell').forEach((cell) => {
-        cell.classList.remove('hit-perfect', 'hit-early', 'hit-late', 'hit-miss', 'hit-wrong-dir', 'is-playhead');
+        cell.classList.remove('hit-perfect', 'hit-early', 'hit-late', 'hit-miss', 'hit-wrong-dir', 'hit-wrong-pitch', 'is-playhead');
       });
     });
   }
@@ -4877,8 +4934,10 @@
     if (!grid || !judgment || judgment.stepIndex < 0) return;
     const cell = grid.querySelector(`[data-step-idx="${judgment.stepIndex}"]`);
     if (!cell) return;
-    cell.classList.remove('hit-perfect', 'hit-early', 'hit-late', 'hit-miss', 'hit-wrong-dir');
-    if (judgment.directionOk === false) {
+    cell.classList.remove('hit-perfect', 'hit-early', 'hit-late', 'hit-miss', 'hit-wrong-dir', 'hit-wrong-pitch');
+    if (judgment.pitchOk === false) {
+      cell.classList.add('hit-wrong-pitch');
+    } else if (judgment.directionOk === false) {
       cell.classList.add('hit-wrong-dir');
     } else if (judgment.kind === 'perfect') {
       cell.classList.add('hit-perfect');
@@ -4910,14 +4969,23 @@
 
   function renderRhythmReport(report) {
     if (!report) return;
+    const bass = report.coachKind === 'bass';
     const hasData = report.totalExpected > 0 || report.extraCount > 0;
     if (el['rhythm-score-overall']) el['rhythm-score-overall'].textContent = hasData ? `${report.overallScore}` : '—';
     if (el['rhythm-score-timing']) el['rhythm-score-timing'].textContent = hasData ? `${report.timingScore}` : '—';
     if (el['rhythm-score-direction']) {
-      el['rhythm-score-direction'].textContent = report.directionScore !== null ? `${report.directionScore}%` : '—';
+      if (bass) {
+        el['rhythm-score-direction'].textContent = report.muteScore !== null && report.muteScore !== undefined ? `${report.muteScore}%` : '—';
+      } else {
+        el['rhythm-score-direction'].textContent = report.directionScore !== null ? `${report.directionScore}%` : '—';
+      }
     }
     if (el['rhythm-score-chord']) {
-      el['rhythm-score-chord'].textContent = report.chordScore !== null ? `${report.chordScore}%` : '—';
+      if (bass) {
+        el['rhythm-score-chord'].textContent = report.pitchScore !== null && report.pitchScore !== undefined ? `${report.pitchScore}%` : '—';
+      } else {
+        el['rhythm-score-chord'].textContent = report.chordScore !== null ? `${report.chordScore}%` : '—';
+      }
     }
     if (el['rhythm-score-hits']) {
       el['rhythm-score-hits'].textContent = `${report.hitCount} / ${report.missCount}`;
@@ -4933,7 +5001,7 @@
   }
 
   function updateRhythmPlayheadUI(gridId, stepIndex) {
-    const key = `${gridId}:${stepIndex}`;
+    const key = `${gridId}:${stepIndex}:${state.instrumentMode}`;
     if (key === rhythmLastStepHighlight) return;
     rhythmLastStepHighlight = key;
 
@@ -4946,6 +5014,20 @@
       const cell = targetGrid.querySelector(`[data-step-idx="${stepIndex}"]`);
       if (cell) cell.classList.add('is-playhead');
     }
+    if (isBassMode() && BassGrooves && el['rhythm-hand-indicator']) {
+      const steps = gridId === 'B' ? state.bassStepsB : state.bassStepsA;
+      const labels = BassGrooves.getStepLabels(state.beatsPerBar);
+      const tok = steps[stepIndex] || '-';
+      const ch = getRhythmActiveChord(0);
+      const tgt = BassGrooves.resolveTargetNoteForToken(tok, ch, state.instrumentMode);
+      el['rhythm-hand-indicator'].classList.toggle('is-down', tok !== '-');
+      el['rhythm-hand-indicator'].classList.toggle('is-up', tok === '-');
+      el['rhythm-hand-indicator'].textContent = labels[stepIndex] || String(stepIndex + 1);
+      if (el['rhythm-hand-label']) {
+        el['rhythm-hand-label'].textContent = tgt ? (tgt.isMute ? '闷音 Ghost' : `目标 ${tgt.noteName}`) : '底鼓口袋';
+      }
+      return;
+    }
     if (RhythmPatterns && el['rhythm-hand-indicator']) {
       const dir = RhythmPatterns.getPendulumDirection(stepIndex);
       el['rhythm-hand-indicator'].classList.toggle('is-down', dir === 'down');
@@ -4957,8 +5039,74 @@
     }
   }
 
+  function syncRhythmCoachForInstrument() {
+    const bass = isBassMode();
+    if (el['tab-btn-rhythm']) {
+      el['tab-btn-rhythm'].textContent = bass ? '贝斯律动' : '节奏扫弦';
+      el['tab-btn-rhythm'].title = bass ? '贝斯律动与音高口袋纠错 (Alt+5)' : '扫弦律动与声音纠错 (Alt+5)';
+    }
+    if (el['rhythm-panel-title']) {
+      el['rhythm-panel-title'].textContent = bass ? '贝斯律动练习谱' : '节奏扫弦练习谱';
+    }
+    if (el['btn-rhythm-mute-backing-gtr']) {
+      el['btn-rhythm-mute-backing-gtr'].textContent = bass ? '静音伴奏贝斯' : '静音伴奏吉他';
+      el['btn-rhythm-mute-backing-gtr'].title = bass
+        ? '检测时静音伴奏贝斯轨，保留鼓/吉他/键盘作为纯净律动参考'
+        : '检测时静音伴奏木吉他轨，仅保留鼓/贝斯/键盘，防止串音干扰';
+      const isMuted = bass ? Boolean(engine.getMixerState().bass.muted) : Boolean(state.rhythmMuteBackingGuitar);
+      el['btn-rhythm-mute-backing-gtr'].classList.toggle('active', isMuted);
+    }
+    if (el['rhythm-capture-profile']) {
+      const diOpt = el['rhythm-capture-profile'].querySelector('option[value="di"]');
+      const micOpt = el['rhythm-capture-profile'].querySelector('option[value="mic"]');
+      if (diOpt) diOpt.textContent = bass ? '电贝斯 DI' : '电吉他 DI';
+      if (micOpt) micOpt.textContent = bass ? '贝斯箱 / Mic' : '木吉他 Mic';
+    }
+    if (el['rhythm-detect-mode']) {
+      const fullOpt = el['rhythm-detect-mode'].querySelector('option[value="full"]');
+      if (fullOpt) fullOpt.textContent = bass ? '全维检测 (律动+音高+闷音)' : '全维检测 (节奏+方向+和弦)';
+    }
+    if (el['btn-rhythm-preview']) {
+      el['btn-rhythm-preview'].textContent = bass ? '♪ 示范听贝斯线' : '♪ 示范听扫弦';
+    }
+    if (el['btn-rhythm-demo']) {
+      el['btn-rhythm-demo'].textContent = bass ? '模拟贝斯律动演示' : '模拟扫弦演示';
+    }
+    if (el['btn-rhythm-coach-toggle'] && !state.rhythmCoachingActive) {
+      el['btn-rhythm-coach-toggle'].textContent = bass ? '● 开始贝斯检测' : '● 开始节奏检测';
+    }
+    if (el['rhythm-score-lbl-3']) {
+      el['rhythm-score-lbl-3'].textContent = bass ? '闷音' : '方向';
+    }
+    if (el['rhythm-score-lbl-4']) {
+      el['rhythm-score-lbl-4'].textContent = bass ? '音高' : '和弦';
+    }
+    if (el['rhythm-pattern-hint']) {
+      el['rhythm-pattern-hint'].textContent = bass
+        ? '点击任意格子切换：· → R(根) → 5 → 8(八度) → 3 → 7 → ✕(闷音)'
+        : '点击任意格子自由切换：· → ↓ → ↓> → ↑ → ↑> → ✕';
+    }
+
+    if (rhythmSession) {
+      rhythmSession.reset();
+      rhythmSession.configure({
+        coachKind: bass ? 'bass' : 'guitar',
+        detectionMode: state.rhythmDetectMode,
+        latencyOffsetMs: state.rhythmLatencyMs
+      });
+    }
+    syncRhythmPresetsForTimeSig();
+    renderRhythmGrids();
+    clearRhythmStepHitMarks();
+    rhythmLastStepHighlight = '';
+    updateRhythmPlayheadUI('A', 0);
+    if (rhythmSession) renderRhythmReport(rhythmSession.getReport());
+  }
+
   function updateRhythmLiveVisuals(pos) {
-    if (!RhythmPatterns) return;
+    const bass = isBassMode();
+    if (!bass && !RhythmPatterns) return;
+    if (bass && !BassGrooves) return;
     const p = pos || (engine.isPlaying() ? engine.getVisualPosition() : null);
     if (!p || !p.playing) {
       const ch = getRhythmActiveChord(0);
@@ -4976,7 +5124,9 @@
 
     const useB = state.rhythmComboEnabled && (barIdx % 2 === 1);
     const gridId = useB ? 'B' : 'A';
-    const steps = useB ? state.rhythmStepsB : state.rhythmStepsA;
+    const steps = bass
+      ? (useB ? state.bassStepsB : state.bassStepsA)
+      : (useB ? state.rhythmStepsB : state.rhythmStepsA);
     const stepIdx = Math.max(0, Math.min(steps.length - 1, Math.floor((p.beatFloat / state.beatsPerBar) * steps.length)));
     updateRhythmPlayheadUI(gridId, stepIdx);
 
@@ -4984,7 +5134,9 @@
       const barKey = `${p.section}:${barIdx}:${p.barStartSec.toFixed(2)}`;
       if (barKey !== rhythmRegisteredBarKey && p.section === 'main') {
         rhythmRegisteredBarKey = barKey;
-        const expected = RhythmPatterns.getExpectedEventsForBar(steps, p.barStartSec, p.secPerBeat, state.beatsPerBar, ch);
+        const expected = bass
+          ? BassGrooves.getExpectedBassEventsForBar(steps, p.barStartSec, p.secPerBeat, state.beatsPerBar, ch, state.instrumentMode)
+          : RhythmPatterns.getExpectedEventsForBar(steps, p.barStartSec, p.secPerBeat, state.beatsPerBar, ch);
         expected.forEach((ev) => { ev.gridId = gridId; });
         rhythmSession.registerExpectedEvents(expected);
       }
@@ -4999,6 +5151,7 @@
   }
 
   function applyBackingGuitarMuteForCoach(enable) {
+    if (isBassMode()) return; // Global setInstrumentMode owns backing bass mute in Bass mode
     if (enable) {
       if (rhythmPrevBackingGuitarMuted === null) {
         rhythmPrevBackingGuitarMuted = Boolean(engine.getMixerState().guitar.muted);
@@ -5026,7 +5179,7 @@
     }
     applyBackingGuitarMuteForCoach(false);
     if (el['btn-rhythm-coach-toggle']) {
-      el['btn-rhythm-coach-toggle'].textContent = '● 开始节奏检测';
+      el['btn-rhythm-coach-toggle'].textContent = isBassMode() ? '● 开始贝斯检测' : '● 开始节奏检测';
       el['btn-rhythm-coach-toggle'].classList.remove('is-playing');
     }
     if (el['rhythm-detector-badge']) {
@@ -5040,9 +5193,12 @@
 
   async function startRhythmCoaching() {
     if (!RhythmDetector || !RhythmCoach || !rhythmSession) return;
+    const bass = isBassMode();
     stopRhythmDemo();
     if (rig && !rig.isInputConnected()) {
-      showToast('未检测到声卡/麦克风输入，请先点「连接声卡 / 麦」，或直接点「模拟扫弦演示」体验');
+      showToast(bass
+        ? '未检测到声卡/麦克风输入，请先点「连接声卡 / 麦」，或直接点「模拟贝斯律动演示」体验'
+        : '未检测到声卡/麦克风输入，请先点「连接声卡 / 麦」，或直接点「模拟扫弦演示」体验');
       return;
     }
     await rig.ensureInitialized();
@@ -5054,29 +5210,49 @@
 
     rhythmSession.reset();
     rhythmSession.configure({
+      coachKind: bass ? 'bass' : 'guitar',
       detectionMode: state.rhythmDetectMode,
       latencyOffsetMs: state.rhythmLatencyMs
     });
     clearRhythmStepHitMarks();
     rhythmRegisteredBarKey = '';
     state.rhythmCoachingActive = true;
-    if (state.rhythmMuteBackingGuitar) applyBackingGuitarMuteForCoach(true);
+    if (!bass && state.rhythmMuteBackingGuitar) applyBackingGuitarMuteForCoach(true);
 
     rhythmDetectorHandle = await RhythmDetector.attachRealtimeDetector(engine.getContext(), dryTap, {
       profile: state.captureProfile,
+      instrument: state.instrumentMode,
       onOnset(raw) {
         if (!state.rhythmCoachingActive || !rhythmSession) return;
         const pos = engine.getVisualPosition();
-        const chord = getRhythmActiveChord(pos.barIndex || 0);
-        const profile = RhythmPatterns.getChordStringProfile(chord);
-        const features = RhythmDetector.analyzeStrumSnippet(raw.snippet, engine.getContext().sampleRate, {
-          preSamples: raw.preSamples,
-          chord,
-          forbiddenLowPcs: profile.forbiddenLowPcs
-        });
+        const barIdx = pos.barIndex || 0;
+        const chord = getRhythmActiveChord(barIdx);
+        const useB = state.rhythmComboEnabled && (barIdx % 2 === 1);
+        const gridId = useB ? 'B' : 'A';
+        let features;
+        if (isBassMode() && BassGrooves) {
+          const steps = useB ? state.bassStepsB : state.bassStepsA;
+          const rawIdx = Math.round(((pos.beatFloat || 0) / state.beatsPerBar) * steps.length);
+          const sIdx = Math.max(0, Math.min(steps.length - 1, rawIdx));
+          const target = BassGrooves.resolveTargetNoteForToken(steps[sIdx], chord, state.instrumentMode);
+          features = RhythmDetector.analyzeBassGrooveSnippet(raw.snippet, engine.getContext().sampleRate, {
+            preSamples: raw.preSamples,
+            instrument: state.instrumentMode,
+            profile: state.captureProfile,
+            a4Hz: state.tunerA4Hz,
+            targetPc: (target && !target.isMute) ? target.pc : -1,
+            chordPcs: chord && Array.isArray(chord.pitchClasses) ? chord.pitchClasses : []
+          });
+        } else {
+          const profile = RhythmPatterns.getChordStringProfile(chord);
+          features = RhythmDetector.analyzeStrumSnippet(raw.snippet, engine.getContext().sampleRate, {
+            preSamples: raw.preSamples,
+            chord,
+            forbiddenLowPcs: profile.forbiddenLowPcs
+          });
+        }
         const j = rhythmSession.ingestHit(Object.assign({ onsetTimeSec: raw.onsetTimeSec }, features));
         if (j) {
-          const gridId = (state.rhythmComboEnabled && ((pos.barIndex || 0) % 2 === 1)) ? 'B' : 'A';
           markRhythmStepJudgment(gridId, j);
           renderRhythmReport(rhythmSession.getReport());
         }
@@ -5096,16 +5272,24 @@
       engine.play('main', 0);
       updatePlayButtonUI();
     }
-    showToast('已开始节奏扫弦检测！跟随鼓组扫弦，点击结束查看完整诊断');
+    showToast(bass
+      ? '已开始贝斯律动检测！跟随底鼓弹奏，点击结束查看口袋与音准诊断'
+      : '已开始节奏扫弦检测！跟随鼓组扫弦，点击结束查看完整诊断');
   }
 
   function startRhythmDemoSimulation() {
-    if (!RhythmPatterns || !RhythmDetector || !rhythmSession) return;
+    const bass = isBassMode();
+    if (!RhythmDetector || !rhythmSession) return;
+    if (bass ? !BassGrooves : !RhythmPatterns) return;
     stopRhythmDemo();
     if (state.rhythmCoachingActive) stopRhythmCoaching({ silent: true });
 
     rhythmSession.reset();
-    rhythmSession.configure({ detectionMode: state.rhythmDetectMode, latencyOffsetMs: 0 });
+    rhythmSession.configure({
+      coachKind: bass ? 'bass' : 'guitar',
+      detectionMode: state.rhythmDetectMode,
+      latencyOffsetMs: 0
+    });
     clearRhythmStepHitMarks();
     renderRhythmReport(rhythmSession.getReport());
 
@@ -5117,82 +5301,135 @@
     const baseT = 1.0;
 
     if (el['rhythm-detector-badge']) {
-      el['rhythm-detector-badge'].textContent = '模拟演示运行中…';
+      el['rhythm-detector-badge'].textContent = bass ? '贝斯演示运行中…' : '模拟演示运行中…';
       el['rhythm-detector-badge'].classList.add('is-ready');
     }
 
-    // Build 2-bar realistic demo sequence using actual DSP analyzer on synthesized Karplus-Strong strums
     const totalBars = 2;
     for (let bar = 0; bar < totalBars; bar++) {
       const useB = state.rhythmComboEnabled && bar === 1;
       const gridId = useB ? 'B' : 'A';
-      const steps = useB ? state.rhythmStepsB : state.rhythmStepsA;
       const chord = bar === 1
         ? Chords.parseChord('D', { root: 'D', mode: 'major' })
         : getRhythmActiveChord(0);
-      const chordNotes = Chords.buildGuitarVoicing(chord);
-      const profile = RhythmPatterns.getChordStringProfile(chord);
-      const expected = RhythmPatterns.getExpectedEventsForBar(steps, baseT + bar * barDurSec, secPerBeat, bpb, chord);
-      rhythmSession.registerExpectedEvents(expected);
 
-      // Find representative active steps to inject realistic coaching errors (late & reversed direction)
-      const upIdx = expected.findIndex((e) => e.direction === 'up');
-      const lateTarget = upIdx >= 0 ? expected[upIdx].stepIndex : (expected[1] ? expected[1].stepIndex : -1);
-      const revTarget = (upIdx >= 0 && expected[upIdx + 1] && expected[upIdx + 1].direction !== 'mute')
-        ? expected[upIdx + 1].stepIndex
-        : -1;
+      if (bass) {
+        const steps = useB ? state.bassStepsB : state.bassStepsA;
+        const expected = BassGrooves.getExpectedBassEventsForBar(steps, baseT + bar * barDurSec, secPerBeat, bpb, chord, state.instrumentMode);
+        rhythmSession.registerExpectedEvents(expected);
 
-      steps.forEach((tok, sIdx) => {
-        const delayMs = Math.round(((bar * barDurSec) + (sIdx / steps.length) * barDurSec) * 1000 * 0.42);
-        const tId = setTimeout(() => {
-          if (state.workspaceMode !== 'rhythm') return;
-          if (el['rhythm-live-chord']) el['rhythm-live-chord'].textContent = chord.symbol;
-          updateRhythmPlayheadUI(gridId, sIdx);
-        }, delayMs);
-        rhythmDemoTimerIds.push(tId);
-      });
+        const lateTarget = expected[1] ? expected[1].stepIndex : -1;
+        const wrongPitchCandidate = bar === 1 ? expected.find((e) => e.direction !== 'mute') : null;
+        const wrongTarget = wrongPitchCandidate ? wrongPitchCandidate.stepIndex : -1;
 
-      expected.forEach((ev, evIdx) => {
-        const isLate = ev.stepIndex === lateTarget;
-        const isRev = ev.stepIndex === revTarget;
-        const isBleed = bar === 1 && profile.forbiddenLowPcs.includes(4) && evIdx === 0 && ev.direction !== 'mute';
-        const timingErrMs = isLate ? 38 : (evIdx % 3 === 0 ? -6 : 5);
-        const dir = ev.direction === 'mute'
-          ? 'down'
-          : (isRev ? (ev.direction === 'up' ? 'down' : 'up') : ev.direction);
-
-        const snippet = RhythmDetector.synthesizeSingleStrum(sr, chordNotes, dir, {
-          durationSec: ev.direction === 'mute' ? 0.16 : 0.25,
-          isMute: ev.direction === 'mute',
-          isAccent: ev.isAccent,
-          injectLowEBleed: isBleed,
-          seed: 700 + bar * 97 + evIdx * 13
-        });
-        const features = RhythmDetector.analyzeStrumSnippet(snippet, sr, {
-          chord,
-          forbiddenLowPcs: profile.forbiddenLowPcs
+        steps.forEach((tok, sIdx) => {
+          const delayMs = Math.round(((bar * barDurSec) + (sIdx / steps.length) * barDurSec) * 1000 * 0.42);
+          const tId = setTimeout(() => {
+            if (state.workspaceMode !== 'rhythm') return;
+            if (el['rhythm-live-chord']) el['rhythm-live-chord'].textContent = chord.symbol;
+            updateRhythmPlayheadUI(gridId, sIdx);
+          }, delayMs);
+          rhythmDemoTimerIds.push(tId);
         });
 
-        const delayMs = Math.round(((ev.expectedTimeSec - baseT) * 1000) * 0.42) + 25;
-        const tId = setTimeout(() => {
-          if (state.workspaceMode !== 'rhythm') return;
-          const j = rhythmSession.ingestHit(Object.assign({
-            onsetTimeSec: ev.expectedTimeSec + timingErrMs / 1000
-          }, features));
-          if (j) {
-            markRhythmStepJudgment(gridId, j);
-            renderRhythmReport(rhythmSession.getReport());
-          }
-        }, delayMs);
-        rhythmDemoTimerIds.push(tId);
-      });
+        expected.forEach((ev, evIdx) => {
+          const isLate = ev.stepIndex === lateTarget && bar === 0;
+          const isWrong = ev.stepIndex === wrongTarget;
+          const timingErrMs = isLate ? 38 : (evIdx % 3 === 0 ? -5 : 4);
+          const isMute = ev.direction === 'mute';
+          const synthMidi = isMute ? 28 : (isWrong ? ev.targetMidi + 1 : ev.targetMidi);
+
+          const snippet = RhythmDetector.synthesizeSingleBassNote(sr, synthMidi, {
+            isMute,
+            durationSec: 0.165,
+            seed: 900 + bar * 71 + evIdx * 17
+          });
+          const features = RhythmDetector.analyzeBassGrooveSnippet(snippet, sr, {
+            instrument: state.instrumentMode,
+            targetPc: isMute ? -1 : ev.targetPc,
+            chordPcs: ev.chordPcs
+          });
+
+          const delayMs = Math.round(((ev.expectedTimeSec - baseT) * 1000) * 0.42) + 25;
+          const tId = setTimeout(() => {
+            if (state.workspaceMode !== 'rhythm') return;
+            const j = rhythmSession.ingestHit(Object.assign({
+              onsetTimeSec: ev.expectedTimeSec + timingErrMs / 1000
+            }, features));
+            if (j) {
+              markRhythmStepJudgment(gridId, j);
+              renderRhythmReport(rhythmSession.getReport());
+            }
+          }, delayMs);
+          rhythmDemoTimerIds.push(tId);
+        });
+      } else {
+        const steps = useB ? state.rhythmStepsB : state.rhythmStepsA;
+        const chordNotes = Chords.buildGuitarVoicing(chord);
+        const profile = RhythmPatterns.getChordStringProfile(chord);
+        const expected = RhythmPatterns.getExpectedEventsForBar(steps, baseT + bar * barDurSec, secPerBeat, bpb, chord);
+        rhythmSession.registerExpectedEvents(expected);
+
+        const upIdx = expected.findIndex((e) => e.direction === 'up');
+        const lateTarget = upIdx >= 0 ? expected[upIdx].stepIndex : (expected[1] ? expected[1].stepIndex : -1);
+        const revTarget = (upIdx >= 0 && expected[upIdx + 1] && expected[upIdx + 1].direction !== 'mute')
+          ? expected[upIdx + 1].stepIndex
+          : -1;
+
+        steps.forEach((tok, sIdx) => {
+          const delayMs = Math.round(((bar * barDurSec) + (sIdx / steps.length) * barDurSec) * 1000 * 0.42);
+          const tId = setTimeout(() => {
+            if (state.workspaceMode !== 'rhythm') return;
+            if (el['rhythm-live-chord']) el['rhythm-live-chord'].textContent = chord.symbol;
+            updateRhythmPlayheadUI(gridId, sIdx);
+          }, delayMs);
+          rhythmDemoTimerIds.push(tId);
+        });
+
+        expected.forEach((ev, evIdx) => {
+          const isLate = ev.stepIndex === lateTarget;
+          const isRev = ev.stepIndex === revTarget;
+          const isBleed = bar === 1 && profile.forbiddenLowPcs.includes(4) && evIdx === 0 && ev.direction !== 'mute';
+          const timingErrMs = isLate ? 38 : (evIdx % 3 === 0 ? -6 : 5);
+          const dir = ev.direction === 'mute'
+            ? 'down'
+            : (isRev ? (ev.direction === 'up' ? 'down' : 'up') : ev.direction);
+
+          const snippet = RhythmDetector.synthesizeSingleStrum(sr, chordNotes, dir, {
+            durationSec: ev.direction === 'mute' ? 0.16 : 0.25,
+            isMute: ev.direction === 'mute',
+            isAccent: ev.isAccent,
+            injectLowEBleed: isBleed,
+            seed: 700 + bar * 97 + evIdx * 13
+          });
+          const features = RhythmDetector.analyzeStrumSnippet(snippet, sr, {
+            chord,
+            forbiddenLowPcs: profile.forbiddenLowPcs
+          });
+
+          const delayMs = Math.round(((ev.expectedTimeSec - baseT) * 1000) * 0.42) + 25;
+          const tId = setTimeout(() => {
+            if (state.workspaceMode !== 'rhythm') return;
+            const j = rhythmSession.ingestHit(Object.assign({
+              onsetTimeSec: ev.expectedTimeSec + timingErrMs / 1000
+            }, features));
+            if (j) {
+              markRhythmStepJudgment(gridId, j);
+              renderRhythmReport(rhythmSession.getReport());
+            }
+          }, delayMs);
+          rhythmDemoTimerIds.push(tId);
+        });
+      }
     }
 
     const doneId = setTimeout(() => {
       if (state.workspaceMode !== 'rhythm') return;
-      if (el['rhythm-detector-badge']) el['rhythm-detector-badge'].textContent = '模拟演示完成';
+      if (el['rhythm-detector-badge']) el['rhythm-detector-badge'].textContent = bass ? '贝斯演示完成' : '模拟演示完成';
       renderRhythmReport(rhythmSession.getReport());
-      showToast('模拟扫弦演示完成！已生成实测评分与改进建议');
+      showToast(bass
+        ? '贝斯律动演示完成！已生成口袋评分与音高纠错建议'
+        : '模拟扫弦演示完成！已生成实测评分与改进建议');
     }, Math.round(totalBars * barDurSec * 1000 * 0.42) + 180);
     rhythmDemoTimerIds.push(doneId);
   }
@@ -5250,25 +5487,37 @@
   }
 
   function bindRhythmControls() {
-    if (!RhythmPatterns || !el['mode-panel-rhythm']) return;
-    syncRhythmPresetsForTimeSig();
-    renderRhythmGrids();
+    if ((!RhythmPatterns && !BassGrooves) || !el['mode-panel-rhythm']) return;
+    syncRhythmCoachForInstrument();
 
     if (el['rhythm-preset-select']) {
       el['rhythm-preset-select'].addEventListener('change', (e) => {
-        const preset = RhythmPatterns.getPresetById(e.target.value);
-        state.rhythmPresetAId = preset.id;
-        state.rhythmStepsA = RhythmPatterns.adaptStepsLength(preset.steps, state.beatsPerBar);
-        if (el['rhythm-pattern-hint']) el['rhythm-pattern-hint'].textContent = preset.hint || '';
+        if (isBassMode() && BassGrooves) {
+          const preset = BassGrooves.getPresetById(e.target.value);
+          state.bassPresetAId = preset.id;
+          state.bassStepsA = BassGrooves.adaptStepsLength(preset.steps, state.beatsPerBar);
+          if (el['rhythm-pattern-hint']) el['rhythm-pattern-hint'].textContent = preset.hint || '';
+        } else if (RhythmPatterns) {
+          const preset = RhythmPatterns.getPresetById(e.target.value);
+          state.rhythmPresetAId = preset.id;
+          state.rhythmStepsA = RhythmPatterns.adaptStepsLength(preset.steps, state.beatsPerBar);
+          if (el['rhythm-pattern-hint']) el['rhythm-pattern-hint'].textContent = preset.hint || '';
+        }
         renderRhythmGrids();
       });
     }
 
     if (el['rhythm-preset-b-select']) {
       el['rhythm-preset-b-select'].addEventListener('change', (e) => {
-        const preset = RhythmPatterns.getPresetById(e.target.value);
-        state.rhythmPresetBId = preset.id;
-        state.rhythmStepsB = RhythmPatterns.adaptStepsLength(preset.steps, state.beatsPerBar);
+        if (isBassMode() && BassGrooves) {
+          const preset = BassGrooves.getPresetById(e.target.value);
+          state.bassPresetBId = preset.id;
+          state.bassStepsB = BassGrooves.adaptStepsLength(preset.steps, state.beatsPerBar);
+        } else if (RhythmPatterns) {
+          const preset = RhythmPatterns.getPresetById(e.target.value);
+          state.rhythmPresetBId = preset.id;
+          state.rhythmStepsB = RhythmPatterns.adaptStepsLength(preset.steps, state.beatsPerBar);
+        }
         renderRhythmGrids();
       });
     }
@@ -5287,9 +5536,15 @@
       if (!cell) return;
       const gId = cell.dataset.rhythmGrid;
       const idx = Number(cell.dataset.stepIdx);
-      const arr = gId === 'B' ? state.rhythmStepsB : state.rhythmStepsA;
-      if (!arr || idx < 0 || idx >= arr.length) return;
-      arr[idx] = RhythmPatterns.cycleStepToken(arr[idx]);
+      if (isBassMode() && BassGrooves) {
+        const arr = gId === 'B' ? state.bassStepsB : state.bassStepsA;
+        if (!arr || idx < 0 || idx >= arr.length) return;
+        arr[idx] = BassGrooves.cycleStepToken(arr[idx]);
+      } else if (RhythmPatterns) {
+        const arr = gId === 'B' ? state.rhythmStepsB : state.rhythmStepsA;
+        if (!arr || idx < 0 || idx >= arr.length) return;
+        arr[idx] = RhythmPatterns.cycleStepToken(arr[idx]);
+      }
       renderRhythmGrids();
     };
     if (el['rhythm-grid-a']) el['rhythm-grid-a'].addEventListener('click', handleGridClick);
@@ -5297,19 +5552,29 @@
 
     if (el['btn-rhythm-clear-pattern']) {
       el['btn-rhythm-clear-pattern'].addEventListener('click', () => {
-        state.rhythmStepsA = new Array(RhythmPatterns.getStepCount(state.beatsPerBar)).fill('-');
-        if (state.rhythmComboEnabled) {
-          state.rhythmStepsB = new Array(RhythmPatterns.getStepCount(state.beatsPerBar)).fill('-');
+        if (isBassMode() && BassGrooves) {
+          const n = BassGrooves.getStepCount(state.beatsPerBar);
+          state.bassStepsA = new Array(n).fill('-');
+          if (state.rhythmComboEnabled) state.bassStepsB = new Array(n).fill('-');
+          renderRhythmGrids();
+          showToast('已清空贝斯律动格子，可逐拍点击定制');
+        } else if (RhythmPatterns) {
+          const n = RhythmPatterns.getStepCount(state.beatsPerBar);
+          state.rhythmStepsA = new Array(n).fill('-');
+          if (state.rhythmComboEnabled) state.rhythmStepsB = new Array(n).fill('-');
+          renderRhythmGrids();
+          showToast('已清空扫弦格子，可逐拍点击定制');
         }
-        renderRhythmGrids();
-        showToast('已清空扫弦格子，可逐拍点击定制');
       });
     }
 
     if (el['btn-rhythm-preview']) {
       el['btn-rhythm-preview'].addEventListener('click', () => {
         const ch = getRhythmActiveChord(0);
-        if (typeof engine.auditionStrumPattern === 'function') {
+        if (isBassMode() && typeof engine.auditionBassPattern === 'function') {
+          engine.auditionBassPattern(state.bassStepsA, ch, state.bpm, state.beatsPerBar, state.instrumentMode);
+          showToast(`正在示范贝斯线（${ch.symbol} · ${state.bpm} BPM）`);
+        } else if (typeof engine.auditionStrumPattern === 'function') {
           engine.auditionStrumPattern(state.rhythmStepsA, ch, state.bpm, state.beatsPerBar);
           showToast(`正在示范扫弦（${ch.symbol} · ${state.bpm} BPM）`);
         }
@@ -5353,7 +5618,7 @@
         if (rhythmSession) rhythmSession.configure({ detectionMode: state.rhythmDetectMode });
         showToast(state.rhythmDetectMode === 'timing'
           ? '已切至「仅节奏时机」模式（麦/嘈杂环境最稳）'
-          : '已切至「全维检测（节奏+方向+和弦）」模式');
+          : (isBassMode() ? '已切至「全维检测（律动+音高+闷音）」模式' : '已切至「全维检测（节奏+方向+和弦）」模式'));
       });
     }
 
@@ -5367,10 +5632,17 @@
 
     if (el['btn-rhythm-mute-backing-gtr']) {
       el['btn-rhythm-mute-backing-gtr'].addEventListener('click', () => {
-        state.rhythmMuteBackingGuitar = !state.rhythmMuteBackingGuitar;
-        el['btn-rhythm-mute-backing-gtr'].classList.toggle('active', state.rhythmMuteBackingGuitar);
-        if (state.rhythmCoachingActive) {
-          applyBackingGuitarMuteForCoach(state.rhythmMuteBackingGuitar);
+        if (isBassMode()) {
+          const curMuted = Boolean(engine.getMixerState().bass.muted);
+          engine.setMixerChannel('bass', { muted: !curMuted });
+          el['btn-rhythm-mute-backing-gtr'].classList.toggle('active', !curMuted);
+          syncMixerUIFromEngine();
+        } else {
+          state.rhythmMuteBackingGuitar = !state.rhythmMuteBackingGuitar;
+          el['btn-rhythm-mute-backing-gtr'].classList.toggle('active', state.rhythmMuteBackingGuitar);
+          if (state.rhythmCoachingActive) {
+            applyBackingGuitarMuteForCoach(state.rhythmMuteBackingGuitar);
+          }
         }
       });
     }

@@ -6,7 +6,7 @@
   <title>Transistor Backing Studio · 电吉他 Solo 伴奏工作站</title>
   <meta name="description" content="网页版电吉他 Solo 伴奏生成工作站：支持自定义和弦进行转译、拖拽编曲、16小节多轨时间轴、钢琴/民谣吉他/贝斯/架子鼓伴奏与动态指板音阶提示。" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231C1E22'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23E59A3B' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23E05246'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css?v=25" />
+  <link rel="stylesheet" href="css/style.css?v=26" />
 </head>
 <body>
   <div class="studio-shell">
@@ -54,7 +54,7 @@
           <button type="button" class="mode-tab-btn" role="tab" aria-selected="false" data-workspace-mode="solo" title="大谱视奏与指板 (Alt+2)">Solo 即兴</button>
           <button type="button" class="mode-tab-btn" role="tab" aria-selected="false" data-workspace-mode="speed" title="循环递增提速训练 (Alt+3)">弹速训练</button>
           <button type="button" class="mode-tab-btn" role="tab" aria-selected="false" data-workspace-mode="ear" title="和弦级数盲听训练 (Alt+4)">盲听练耳</button>
-          <button type="button" class="mode-tab-btn" role="tab" aria-selected="false" data-workspace-mode="rhythm" title="扫弦律动与声音纠错 (Alt+5)">节奏扫弦</button>
+          <button id="tab-btn-rhythm" type="button" class="mode-tab-btn" role="tab" aria-selected="false" data-workspace-mode="rhythm" title="扫弦律动与声音纠错 (Alt+5)">节奏扫弦</button>
         </nav>
 
         <div class="ctrl-cluster global-mixer-bar" aria-label="全局伴奏调音台">
@@ -822,7 +822,7 @@
       <div class="rhythm-top-panel">
         <div class="solo-stream-header">
           <div class="daw-title">
-            <span>节奏扫弦练习谱</span>
+            <span id="rhythm-panel-title">节奏扫弦练习谱</span>
             <span id="rhythm-section-status" class="daw-hint">MAIN · 4/4</span>
             <span id="rhythm-detector-badge" class="sample-badge">检测待机</span>
           </div>
@@ -908,8 +908,8 @@
           <div class="rhythm-score-pills">
             <div class="rhythm-score-pill hero"><span>综合</span><strong id="rhythm-score-overall">—</strong></div>
             <div class="rhythm-score-pill"><span>节奏</span><strong id="rhythm-score-timing">—</strong></div>
-            <div class="rhythm-score-pill"><span>方向</span><strong id="rhythm-score-direction">—</strong></div>
-            <div class="rhythm-score-pill"><span>和弦</span><strong id="rhythm-score-chord">—</strong></div>
+            <div class="rhythm-score-pill"><span id="rhythm-score-lbl-3">方向</span><strong id="rhythm-score-direction">—</strong></div>
+            <div class="rhythm-score-pill"><span id="rhythm-score-lbl-4">和弦</span><strong id="rhythm-score-chord">—</strong></div>
             <div class="rhythm-score-pill"><span>命中/漏</span><strong id="rhythm-score-hits">0 / 0</strong></div>
           </div>
 
@@ -1006,7 +1006,7 @@
   <script src="js/harmony-advisor.js?v=81"></script>
   <script src="js/lead-sheet.js?v=8"></script>
   <script src="js/patterns.js?v=20"></script>
-  <script src="js/audio-engine.js?v=24"></script>
+  <script src="js/audio-engine.js?v=26"></script>
   <script src="js/fretboard.js?v=25"></script>
   <script src="js/storage.js?v=20"></script>
   <script src="js/speed-trainer.js?v=8"></script>
@@ -1014,13 +1014,14 @@
   <script src="js/pitch-analyzer.js?v=25"></script>
   <script src="js/tuner.js?v=25"></script>
   <script src="js/rhythm-patterns.js?v=24"></script>
-  <script src="js/rhythm-detector.js?v=24"></script>
-  <script src="js/rhythm-coach.js?v=24"></script>
+  <script src="js/bass-grooves.js?v=26"></script>
+  <script src="js/rhythm-detector.js?v=26"></script>
+  <script src="js/rhythm-coach.js?v=26"></script>
   <script src="js/recorder.js?v=25"></script>
   <script src="js/solo-transcriber.js?v=25"></script>
   <script src="js/midi-export.js?v=25"></script>
   <script src="js/ear-trainer.js?v=8"></script>
   <script src="js/workspace-modes.js?v=24"></script>
-  <script src="js/app.js?v=25"></script>
+  <script src="js/app.js?v=26"></script>
 </body>
 </html>

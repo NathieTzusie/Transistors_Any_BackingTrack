@@ -2398,6 +2398,32 @@ button {
   border-color: rgba(224, 82, 70, 0.48);
 }
 
+/* Bass Groove Coach step tokens */
+.rhythm-step-cell.tok-R {
+  color: #FF9489;
+  background: rgba(224, 82, 70, 0.18);
+  border-color: rgba(224, 82, 70, 0.56);
+}
+
+.rhythm-step-cell.tok-5 {
+  color: #F2ECE0;
+  background: rgba(226, 221, 211, 0.12);
+  border-color: rgba(226, 221, 211, 0.42);
+}
+
+.rhythm-step-cell.tok-8 {
+  color: #F6C37D;
+  background: rgba(229, 154, 59, 0.18);
+  border-color: rgba(229, 154, 59, 0.58);
+}
+
+.rhythm-step-cell.tok-3,
+.rhythm-step-cell.tok-7 {
+  color: #7EE4D8;
+  background: rgba(62, 168, 156, 0.16);
+  border-color: rgba(62, 168, 156, 0.52);
+}
+
 .rhythm-step-cell.is-playhead {
   box-shadow: inset 0 0 0 2px #F2EFE9;
   transform: translateY(-2px);
@@ -2413,7 +2439,8 @@ button {
 }
 
 .rhythm-step-cell.hit-miss,
-.rhythm-step-cell.hit-wrong-dir {
+.rhythm-step-cell.hit-wrong-dir,
+.rhythm-step-cell.hit-wrong-pitch {
   box-shadow: inset 0 -4px 0 var(--coral);
 }
 

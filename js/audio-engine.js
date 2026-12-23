@@ -1759,6 +1759,49 @@
       });
     }
 
+    function auditionBassPattern(steps, chord, bpm, beatsPerBar, instrumentMode) {
+      if (!Array.isArray(steps) || !steps.length) return;
+      const ctx = ensureContext();
+      const Chords = root.BackingTrack.Chords;
+      const BassGrooves = root.BackingTrack.BassGrooves;
+      if (!BassGrooves) return;
+      const bpb = Number(beatsPerBar) || 4;
+      const safeBpm = Math.max(40, Math.min(240, Number(bpm) || 100));
+      const secPerBeat = 60 / safeBpm;
+      const stepDurBeats = bpb / steps.length;
+      const targetChord = (chord && chord.type === 'chord')
+        ? chord
+        : (Chords ? Chords.parseChord('Am', { root: 'A', mode: 'minor' }) : null);
+      const baseWhen = ctx.currentTime + 0.03;
+      const activeBank = (soundMode === 'sampled' && sampleStatus.state === 'ready') ? decodedSampleBank : null;
+
+      steps.forEach((tok, idx) => {
+        if (!tok || tok === '-') return;
+        const resolved = BassGrooves.resolveTargetNoteForToken(tok, targetChord, instrumentMode);
+        if (!resolved) return;
+        const when = baseWhen + idx * stepDurBeats * secPerBeat;
+        if (resolved.isMute) {
+          scheduleEventOnBus(ctx, buses, {
+            instrument: 'bass',
+            notes: [instrumentMode === 'bass5' ? 23 : 28],
+            durationBeats: 0.09,
+            velocity: 0.42,
+            articulation: 'mute',
+            isMute: true
+          }, when, secPerBeat, trackers, activeBank);
+          return;
+        }
+        const isAccent = tok === 'R' || tok === '8';
+        scheduleEventOnBus(ctx, buses, {
+          instrument: 'bass',
+          notes: [resolved.midi],
+          durationBeats: Math.max(0.22, stepDurBeats * 1.65),
+          velocity: isAccent ? 0.92 : 0.76,
+          articulation: 'finger'
+        }, when, secPerBeat, trackers, activeBank);
+      });
+    }
+
     // Export full arrangement (Intro + Main + Outro) to 16-bit PCM WAV Blob
     async function exportWav(state) {
       const arranged = Patterns.generateTimelineEvents(state);
@@ -1855,6 +1898,7 @@
       auditionChord,
       auditionNoteSequence,
       auditionStrumPattern,
+      auditionBassPattern,
       exportWav,
       setCallbacks(cb) {
         callbacks = Object.assign(callbacks, cb || {});
