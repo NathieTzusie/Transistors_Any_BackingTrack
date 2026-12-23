@@ -47,6 +47,8 @@
     fretboardOpen: true,
     fretPosition: 'all',
     cagedShape: 'off',
+    livePitchEnabled: true,
+    livePitchEquivalents: true,
     captureProfile: loadSavedCaptureProfile(),
     tunerOpen: false,
     tunerMode: 'guitar',
@@ -83,6 +85,11 @@
   let rigMeterTimerId = null;
   let liveAnalyzer = null;
   let tunerRafId = null;
+  let livePitchRafId = null;
+  let livePrevPos = null;
+  let livePrevPosTimeMs = 0;
+  let liveNoteTrail = [];
+  let lastActiveChordObj = null;
   let syncRigStatusUIRef = null;
 
   // DOM Cache
@@ -96,6 +103,9 @@
       'solo-section-status', 'solo-quick-mixer', 'solo-chord-strip',
       'solo-ab-start', 'solo-ab-end', 'btn-solo-ab-clear',
       'fret-position-select', 'caged-shape-group',
+      'btn-toggle-live-pitch', 'btn-toggle-live-equivalents', 'live-pitch-panel',
+      'live-pitch-note', 'live-pitch-position', 'live-pitch-freq', 'live-pitch-role',
+      'live-pitch-cents-dot', 'live-pitch-cents-label', 'live-pitch-trail',
       'solo-rig-panel', 'rig-engine-badge', 'btn-rig-input', 'rig-device-select', 'rig-channel-select',
       'rig-capture-profile', 'rig-meter-fill', 'rig-clip-led', 'rig-monitor-mode',
       'btn-rig-demo-di', 'btn-rig-record', 'btn-rig-reamp', 'rig-take-badge', 'btn-rig-clear-take', 'btn-rig-export', 'btn-rig-transcribe',
@@ -739,6 +749,7 @@
     syncSpeedAndEarPanels();
     renderChordStreams(vPos);
     updateSoloStageDisplay(vPos);
+    syncLivePitchLoopState();
   }
 
   function syncLoopRangeDropdowns() {
@@ -2225,6 +2236,7 @@
 
     if (chordKey !== lastVisualChordKey || !pos.playing) {
       lastVisualChordKey = chordKey;
+      lastActiveChordObj = chord || null;
 
       if (chord && chord.type === 'chord') {
         el['live-chord-symbol'].classList.remove('is-drums-only');
@@ -2766,6 +2778,7 @@
       if (state.fretboardOpen) {
         updateSoloStageDisplay(engine.isPlaying() ? engine.getVisualPosition() : null);
       }
+      syncLivePitchLoopState();
     });
 
     // Track Header Mixer Controls (M / S / Volume)
@@ -3502,6 +3515,7 @@
           el['rig-take-badge'].textContent = '暂无录音';
         }
       }
+      syncLivePitchLoopState();
     };
     syncTakeUIRef = syncTakeUI;
 
@@ -3570,6 +3584,7 @@
       el['btn-rig-input'].addEventListener('click', async () => {
         if (rig.isInputConnected()) {
           rig.disconnectLiveInput();
+          syncLivePitchLoopState();
           showToast('已断开声卡输入');
           return;
         }
@@ -3580,6 +3595,8 @@
           });
           await refreshInputDevices();
           startMeterLoop();
+          ensureLiveAnalyzer();
+          syncLivePitchLoopState();
           showToast(`已连接：${info.label}（Ch ${info.channel + 1}）`);
         } catch (err) {
           showToast('声卡连接失败：' + ((err && err.message) || '未授权或无输入设备'));
@@ -3862,11 +3879,16 @@
         const btn = el['btn-rig-demo-di'];
         btn.disabled = true;
         try {
-          await recorder.loadDemoTake(state, () => syncTakeUI());
+          await recorder.loadDemoTake(state, () => {
+            syncTakeUI();
+            syncLivePitchLoopState();
+          });
           startMeterLoop();
+          ensureLiveAnalyzer();
           syncRigStatusUI();
           syncTakeUI();
-          showToast('正在用内置示例 DI 试听当前 NAM 箱头与 IR');
+          syncLivePitchLoopState();
+          showToast('正在用内置示例 DI 试听当前 NAM 箱头与 IR（指板同步实时追踪）');
         } catch (err) {
           showToast('试听失败：' + ((err && err.message) || '未知错误'));
         } finally {
@@ -4406,11 +4428,192 @@
     setGlobalCaptureProfile(state.captureProfile, { silent: true });
   }
 
+  function shouldRunLivePitch() {
+    if (state.workspaceMode !== 'solo' || !state.fretboardOpen || !state.livePitchEnabled) return false;
+    const hasInput = Boolean(rig && rig.isInputConnected());
+    const isReamping = Boolean(recorder && recorder.getInfo().status === 'reamping');
+    return hasInput || isReamping;
+  }
+
+  function renderLiveNoteTrail() {
+    if (!el['live-pitch-trail']) return;
+    el['live-pitch-trail'].innerHTML = liveNoteTrail.map((item) => (
+      `<span class="lp-trail-chip" style="border-color:${item.color};color:${item.color === '#C8BEB0' || item.color === '#E59A3B' || item.color === '#3EA89C' || item.color === '#9EB6D4' ? item.color : '#FF968B'}">${escapeHtml(item.fullName)}</span>`
+    )).join('');
+  }
+
+  function updateLivePitchHUD(pitch, positions, harmony) {
+    if (!el['live-pitch-note']) return;
+    if (!pitch || !pitch.detected || !positions || !positions.primary || !harmony) {
+      el['live-pitch-note'].textContent = '--';
+      el['live-pitch-note'].classList.remove('is-active');
+      el['live-pitch-note'].style.background = '';
+      if (el['live-pitch-position']) {
+        el['live-pitch-position'].textContent = shouldRunLivePitch() ? '聆听琴弦中…' : '等待输入信号…';
+      }
+      if (el['live-pitch-freq']) {
+        el['live-pitch-freq'].textContent = shouldRunLivePitch()
+          ? '拨响单音即可在指板高亮主推把位'
+          : '连接声卡/麦或点下方「试听示例 DI」即可实时追踪';
+      }
+      if (el['live-pitch-role']) {
+        el['live-pitch-role'].textContent = '待机';
+        el['live-pitch-role'].style.background = '';
+        el['live-pitch-role'].style.color = '';
+        el['live-pitch-role'].style.borderColor = '';
+      }
+      if (el['live-pitch-cents-dot']) {
+        el['live-pitch-cents-dot'].style.left = '50%';
+        el['live-pitch-cents-dot'].classList.remove('is-active', 'is-bend');
+      }
+      if (el['live-pitch-cents-label']) {
+        el['live-pitch-cents-label'].textContent = '0¢';
+        el['live-pitch-cents-label'].classList.remove('is-bend');
+      }
+      return;
+    }
+
+    const p = positions.primary;
+    const eqList = (positions.equivalents || []).slice(0, 3).map((e) => `${e.stringNumber}弦${e.fret}品`);
+    el['live-pitch-note'].textContent = harmony.fullName;
+    el['live-pitch-note'].classList.add('is-active');
+    el['live-pitch-note'].style.background = harmony.color;
+    el['live-pitch-note'].style.color = (harmony.color === '#D94E43') ? '#FFFFFF' : '#141517';
+
+    if (el['live-pitch-position']) {
+      el['live-pitch-position'].textContent = `主推：${p.stringNumber}弦 ${p.fret}品 (${p.stringLabel})`;
+    }
+    if (el['live-pitch-freq']) {
+      const eqText = eqList.length ? ` · 同音: ${eqList.join(' / ')}` : '';
+      el['live-pitch-freq'].textContent = `${pitch.freq.toFixed(1)} Hz${eqText}`;
+    }
+    if (el['live-pitch-role']) {
+      el['live-pitch-role'].textContent = harmony.roleLabel;
+      el['live-pitch-role'].style.borderColor = harmony.color;
+      el['live-pitch-role'].style.color = harmony.color === '#D94E43' ? '#FF968B' : harmony.color;
+      el['live-pitch-role'].style.background = 'rgba(255,255,255,0.04)';
+    }
+
+    const cents = Number(pitch.cents) || 0;
+    const isBend = cents >= 35;
+    if (el['live-pitch-cents-dot']) {
+      const pct = 50 + (Math.max(-50, Math.min(50, cents)) / 50) * 46;
+      el['live-pitch-cents-dot'].style.left = `${pct.toFixed(1)}%`;
+      el['live-pitch-cents-dot'].classList.toggle('is-active', !isBend);
+      el['live-pitch-cents-dot'].classList.toggle('is-bend', isBend);
+    }
+    if (el['live-pitch-cents-label']) {
+      el['live-pitch-cents-label'].textContent = isBend
+        ? `Bend +${(cents / 100).toFixed(1)}`
+        : `${cents > 0 ? '+' : ''}${Math.round(cents)}¢`;
+      el['live-pitch-cents-label'].classList.toggle('is-bend', isBend);
+    }
+
+    const last = liveNoteTrail[liveNoteTrail.length - 1];
+    if (!last || last.midi !== harmony.midi) {
+      liveNoteTrail.push({ midi: harmony.midi, fullName: harmony.fullName, color: harmony.color });
+      if (liveNoteTrail.length > 8) liveNoteTrail.shift();
+      renderLiveNoteTrail();
+    }
+  }
+
+  function stopLivePitchLoop() {
+    if (livePitchRafId) {
+      cancelAnimationFrame(livePitchRafId);
+      livePitchRafId = null;
+    }
+  }
+
+  function syncLivePitchLoopState() {
+    if (el['live-pitch-panel']) {
+      el['live-pitch-panel'].classList.toggle('hidden', !state.livePitchEnabled);
+    }
+    if (el['btn-toggle-live-pitch']) {
+      el['btn-toggle-live-pitch'].classList.toggle('active', state.livePitchEnabled);
+    }
+    if (el['btn-toggle-live-equivalents']) {
+      el['btn-toggle-live-equivalents'].classList.toggle('active', state.livePitchEquivalents);
+    }
+
+    if (!shouldRunLivePitch()) {
+      stopLivePitchLoop();
+      if (Fretboard && el['fretboard-container']) {
+        Fretboard.updateLivePitchOverlay(el['fretboard-container'], null);
+      }
+      updateLivePitchHUD(null, null, null);
+      return;
+    }
+
+    if (livePitchRafId) return;
+    const tick = () => {
+      if (!shouldRunLivePitch()) {
+        livePitchRafId = null;
+        if (Fretboard && el['fretboard-container']) {
+          Fretboard.updateLivePitchOverlay(el['fretboard-container'], null);
+        }
+        updateLivePitchHUD(null, null, null);
+        return;
+      }
+      const analyzer = ensureLiveAnalyzer();
+      if (analyzer && Fretboard) {
+        const pitch = analyzer.readPitchFrame(state.captureProfile, state.tunerA4Hz);
+        const nowMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+        if (pitch && pitch.detected) {
+          const filter = Fretboard.resolveFretFilter({
+            positionId: state.fretPosition,
+            cagedShape: state.cagedShape,
+            songKey: state.songKey
+          });
+          const prevPos = (livePrevPos && (nowMs - livePrevPosTimeMs) < 2500) ? livePrevPos : null;
+          const positions = Fretboard.resolveLiveNotePositions(pitch.midi, {
+            filterWindows: filter.active ? filter.windows : null,
+            prevPosition: prevPos,
+            showAllEquivalents: state.livePitchEquivalents
+          });
+          if (positions.primary) {
+            livePrevPos = positions.primary;
+            livePrevPosTimeMs = nowMs;
+          }
+          const harmony = Fretboard.classifyLiveNoteHarmony(pitch.midi, lastActiveChordObj, state.songKey);
+          Fretboard.updateLivePitchOverlay(el['fretboard-container'], {
+            positions,
+            harmony,
+            showAllEquivalents: state.livePitchEquivalents
+          });
+          updateLivePitchHUD(pitch, positions, harmony);
+        } else {
+          Fretboard.updateLivePitchOverlay(el['fretboard-container'], null);
+          updateLivePitchHUD(null, null, null);
+        }
+      }
+      livePitchRafId = requestAnimationFrame(tick);
+    };
+    livePitchRafId = requestAnimationFrame(tick);
+  }
+
+  function bindLivePitchControls() {
+    if (el['btn-toggle-live-pitch']) {
+      el['btn-toggle-live-pitch'].addEventListener('click', () => {
+        state.livePitchEnabled = !state.livePitchEnabled;
+        syncLivePitchLoopState();
+        showToast(state.livePitchEnabled ? '已开启实时指板追踪' : '已关闭实时指板追踪');
+      });
+    }
+    if (el['btn-toggle-live-equivalents']) {
+      el['btn-toggle-live-equivalents'].addEventListener('click', () => {
+        state.livePitchEquivalents = !state.livePitchEquivalents;
+        el['btn-toggle-live-equivalents'].classList.toggle('active', state.livePitchEquivalents);
+        showToast(state.livePitchEquivalents ? '已显示等价同音位虚线环' : '仅显示主推把位');
+      });
+    }
+  }
+
   function init() {
     cacheElements();
     bindGlobalControls();
     bindGuitarRigControls();
     bindTunerControls();
+    bindLivePitchControls();
     const loadedFromHash = tryLoadFromUrlHash();
     if (!loadedFromHash) {
       loadPreset('rock-am');

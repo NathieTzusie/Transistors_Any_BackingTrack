@@ -316,19 +316,230 @@
       }
     }
 
+    parts.push(`<g class="fretboard-live-layer" id="fretboard-live-layer"></g>`);
     parts.push(`</svg>`);
     container.innerHTML = parts.join('');
-    return Object.assign({}, scaleData, { filter });
+    const geom = { fretX, stringY, padLeft, maxFret: MAX_FRET };
+    if (container && typeof container === 'object') {
+      boardGeomCache.set(container, geom);
+    }
+    return Object.assign({}, scaleData, { filter, geom });
+  }
+
+  const STRING_OPEN_MIDI = [64, 59, 55, 50, 45, 40]; // high e (0) -> low E (5)
+  const boardGeomCache = new WeakMap();
+
+  function computeBoardGeometry() {
+    const width = 940;
+    const height = 216;
+    const padLeft = 46;
+    const padRight = 24;
+    const padTop = 26;
+    const padBottom = 34;
+    const boardW = width - padLeft - padRight;
+    const boardH = height - padTop - padBottom;
+    const fretWidths = [];
+    let weightSum = 0;
+    for (let f = 1; f <= MAX_FRET; f++) {
+      const w = 1 - (f - 1) * 0.022;
+      fretWidths.push(w);
+      weightSum += w;
+    }
+    const fretX = [padLeft];
+    let acc = padLeft;
+    for (let f = 1; f <= MAX_FRET; f++) {
+      acc += (fretWidths[f - 1] / weightSum) * boardW;
+      fretX.push(acc);
+    }
+    const stringSpacing = boardH / (STRINGS.length - 1);
+    const stringY = STRINGS.map((_, idx) => padTop + idx * stringSpacing);
+    return { fretX, stringY, padLeft, maxFret: MAX_FRET };
+  }
+
+  function resolveLiveNotePositions(midi, opts) {
+    const options = opts || {};
+    const maxFret = typeof options.maxFret === 'number' ? options.maxFret : MAX_FRET;
+    const filterWindows = Array.isArray(options.filterWindows) ? options.filterWindows : null;
+    const prevPos = options.prevPosition || null;
+    const showAllEquivalents = options.showAllEquivalents !== false;
+    const targetMidi = Math.round(Number(midi));
+    if (!Number.isFinite(targetMidi)) {
+      return { primary: null, equivalents: [], all: [] };
+    }
+
+    const candidates = [];
+    for (let sIdx = 0; sIdx < STRING_OPEN_MIDI.length; sIdx++) {
+      const fret = targetMidi - STRING_OPEN_MIDI[sIdx];
+      if (fret >= 0 && fret <= maxFret) {
+        candidates.push({
+          stringIdx: sIdx,
+          stringNumber: sIdx + 1,
+          stringLabel: STRINGS[sIdx].label,
+          fret,
+          inZone: filterWindows ? isFretInWindows(fret, filterWindows) : true
+        });
+      }
+    }
+
+    if (!candidates.length) {
+      return { primary: null, equivalents: [], all: [] };
+    }
+
+    const scoreCandidate = (cand) => {
+      let score = 0;
+      // 1. Strongly prefer locked Position / CAGED zone
+      if (filterWindows && filterWindows.length) {
+        score += cand.inZone ? 0 : 120;
+      }
+      // 2. Left-hand continuity relative to previous note
+      if (prevPos && typeof prevPos.fret === 'number' && typeof prevPos.stringIdx === 'number') {
+        const fretDist = (cand.fret === 0 || prevPos.fret === 0) ? 1.5 : Math.abs(cand.fret - prevPos.fret);
+        const strDist = Math.abs(cand.stringIdx - prevPos.stringIdx);
+        score += fretDist * 3.0 + strDist * 1.4;
+      }
+      // 3. Comfortable middle-fret tie-breaker (5..12 preferred when unlocked)
+      const zoneCenter = 7.5;
+      score += Math.abs(cand.fret - zoneCenter) * 0.35;
+      if (cand.fret === 0 && (!filterWindows || !isFretInWindows(0, filterWindows))) {
+        score += 3.5;
+      }
+      return score;
+    };
+
+    candidates.sort((a, b) => scoreCandidate(a) - scoreCandidate(b));
+    const primary = Object.assign({}, candidates[0], { isPrimary: true });
+    const equivalents = showAllEquivalents
+      ? candidates.slice(1).map((c) => Object.assign({}, c, { isPrimary: false }))
+      : [];
+
+    return {
+      primary,
+      equivalents,
+      all: candidates
+    };
+  }
+
+  function classifyLiveNoteHarmony(midi, chord, songKey) {
+    const m = Math.round(Number(midi));
+    if (!Number.isFinite(m)) return null;
+    const pc = ((m % 12) + 12) % 12;
+    const octave = Math.floor(m / 12) - 1;
+    const keyRoot = (songKey && songKey.root) || 'A';
+    const isMinor = !songKey || songKey.mode !== 'major';
+    const preferFlat = keyRoot.includes('b') || (['F', 'Bb', 'Eb', 'Ab', 'Db', 'Gb', 'D', 'G', 'C'].includes(keyRoot) && isMinor);
+    const noteName = Chords.pcToName(pc, preferFlat);
+    const fullName = `${noteName}${octave}`;
+
+    let role = 'outside';
+    let roleLabel = '和弦外音';
+    let color = '#9CA3AF';
+
+    if (chord && chord.type === 'chord' && chord.scaleInfo) {
+      const ct = (chord.scaleInfo.chordTones || []).find((t) => t.pc === pc);
+      if (ct) {
+        role = ct.role;
+        if (role === 'R') {
+          roleLabel = '根音 R';
+          color = '#D94E43';
+        } else if (role === '3') {
+          roleLabel = '大三音 3';
+          color = '#E59A3B';
+        } else if (role === 'b3') {
+          roleLabel = '小三音 b3';
+          color = '#E59A3B';
+        } else if (role === '5' || role === 'b5' || role === '#5') {
+          roleLabel = `五音 ${role}`;
+          color = '#C8BEB0';
+        } else if (role === '7' || role === 'b7') {
+          roleLabel = `七音 ${role}`;
+          color = '#3EA89C';
+        } else {
+          roleLabel = `延伸音 ${role}`;
+          color = '#3EA89C';
+        }
+        return { midi: m, pc, noteName, octave, fullName, role, roleLabel, color };
+      }
+      const scaleIntervals = chord.scaleInfo.primaryIntervals || [];
+      const scaleRootPc = chord.scaleInfo.primaryRootPc || 0;
+      const inScale = scaleIntervals.some((iv) => (scaleRootPc + iv) % 12 === pc);
+      if (inScale) {
+        role = 'scale';
+        roleLabel = '音阶经过音';
+        color = '#9EB6D4';
+      }
+    }
+
+    return { midi: m, pc, noteName, octave, fullName, role, roleLabel, color };
+  }
+
+  // Fast DOM overlay updater: touches ONLY .fretboard-live-layer (no full-SVG rebuild!)
+  function updateLivePitchOverlay(container, liveState) {
+    if (!container) return false;
+    let layer = null;
+    if (typeof container.querySelector === 'function') {
+      layer = container.querySelector('.fretboard-live-layer');
+    } else if (container.liveLayer) {
+      layer = container.liveLayer;
+    }
+    if (!layer) return false;
+
+    if (!liveState || !liveState.positions || !liveState.positions.primary) {
+      layer.innerHTML = '';
+      return true;
+    }
+
+    const geom = (typeof container === 'object' && boardGeomCache.get(container)) || computeBoardGeometry();
+    const { fretX, stringY, padLeft } = geom;
+    const xForFret = (f) => (f === 0 ? padLeft - 14 : (fretX[f - 1] + fretX[f]) * 0.5);
+
+    const primary = liveState.positions.primary;
+    const eqs = Array.isArray(liveState.positions.equivalents) ? liveState.positions.equivalents : [];
+    const harmony = liveState.harmony || { noteName: '', color: '#E59A3B' };
+    const ringColor = harmony.color || '#E59A3B';
+    const noteLabel = harmony.noteName || '';
+
+    const parts = [];
+    // Secondary equivalent positions (subtle dashed rings)
+    if (liveState.showAllEquivalents !== false) {
+      for (const eq of eqs) {
+        const cx = xForFret(eq.fret);
+        const cy = stringY[eq.stringIdx];
+        if (!Number.isFinite(cx) || !Number.isFinite(cy)) continue;
+        parts.push(
+          `<g class="live-eq-marker" data-string="${eq.stringNumber}" data-fret="${eq.fret}">` +
+          `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="13.5" fill="none" stroke="${ringColor}" stroke-width="2" stroke-dasharray="3.5 2.5" opacity="0.72"/>` +
+          `</g>`
+        );
+      }
+    }
+
+    // Primary active position (crisp pulsing halo + high-contrast filled badge)
+    const px = xForFret(primary.fret);
+    const py = stringY[primary.stringIdx];
+    parts.push(
+      `<g class="live-primary-marker" data-string="${primary.stringNumber}" data-fret="${primary.fret}">` +
+      `<circle class="live-pulse-ring" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="18" fill="none" stroke="#F2EFE9" stroke-width="2.2" opacity="0.85"/>` +
+      `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="13" fill="${ringColor}" stroke="#FFFFFF" stroke-width="2.6"/>` +
+      `<text x="${px.toFixed(1)}" y="${(py + 4).toFixed(1)}" text-anchor="middle" font-size="${noteLabel.length > 1 ? '9.5' : '10.5'}" font-weight="800" fill="${ringColor === '#C8BEB0' || ringColor === '#E59A3B' || ringColor === '#3EA89C' || ringColor === '#9EB6D4' ? '#141517' : '#FFFFFF'}">${noteLabel}</text>` +
+      `</g>`
+    );
+
+    layer.innerHTML = parts.join('');
+    return true;
   }
 
   const FretboardAPI = {
+    STRING_OPEN_MIDI,
     POSITION_PRESETS,
     CAGED_SHAPES,
     getCagedFretWindows,
     resolveFretFilter,
     isFretInWindows,
     getActiveScaleForMode,
-    renderFretboardSVG
+    renderFretboardSVG,
+    resolveLiveNotePositions,
+    classifyLiveNoteHarmony,
+    updateLivePitchOverlay
   };
 
   root.BackingTrack = root.BackingTrack || {};

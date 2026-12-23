@@ -442,6 +442,10 @@
       dSrc.buffer = lastTake.diBuffer;
       const reampIn = rig.getReampInputNode();
       dSrc.connect(reampIn || ctx.destination);
+      const dryTap = typeof rig.getDryTapNode === 'function' ? rig.getDryTapNode() : null;
+      if (dryTap) {
+        try { dSrc.connect(dryTap); } catch (_) {}
+      }
       dSrc.onended = () => {
         if (reampDiSrc === dSrc) {
           status = 'idle';

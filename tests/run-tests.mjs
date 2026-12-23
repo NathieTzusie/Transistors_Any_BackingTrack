@@ -1823,6 +1823,69 @@ test('Phase 8: Tuner evaluates guitar presets, chromatic mode, A4=432Hz calibrat
   assert.equal(rig.setTunerMute(false), false);
 });
 
+test('Phase 9: Fretboard resolves primary/equivalent live positions, harmonic roles, and updates only live overlay layer', () => {
+  const Chords = require('../js/chords.js');
+  const Fretboard = require('../js/fretboard.js');
+
+  // A3 (MIDI 57): 6E fret 17 (out of 0..15), 5A fret 12, 4D fret 7, 3G fret 2
+  const posA3 = Fretboard.resolveLiveNotePositions(57, { showAllEquivalents: true });
+  assert.equal(posA3.all.length, 3, 'A3 on frets 0..15 should exist on 3 strings (5A:12, 4D:7, 3G:2)');
+  assert.equal(posA3.primary.stringNumber, 4, 'Unlocked tie-breaker should prefer comfortable middle 4D fret 7');
+  assert.equal(posA3.primary.fret, 7);
+  assert.equal(posA3.equivalents.length, 2);
+
+  // Respect locked open position (0..4) -> picks 3G fret 2
+  const posOpen = Fretboard.resolveLiveNotePositions(57, {
+    filterWindows: [{ minFret: 0, maxFret: 4 }],
+    showAllEquivalents: true
+  });
+  assert.equal(posOpen.primary.stringNumber, 3);
+  assert.equal(posOpen.primary.fret, 2);
+
+  // Respect left-hand continuity (prevPosition at 5A fret 11 -> picks 5A fret 12)
+  const posCont = Fretboard.resolveLiveNotePositions(57, {
+    prevPosition: { stringIdx: 4, fret: 11 },
+    showAllEquivalents: true
+  });
+  assert.equal(posCont.primary.stringNumber, 5);
+  assert.equal(posCont.primary.fret, 12);
+
+  // Harmonic role classification against Am7
+  const am7 = Chords.parseChord('Am7', { root: 'A', mode: 'minor' });
+  assert.equal(Fretboard.classifyLiveNoteHarmony(57, am7, { root: 'A', mode: 'minor' }).role, 'R');
+  assert.equal(Fretboard.classifyLiveNoteHarmony(60, am7, { root: 'A', mode: 'minor' }).role, 'b3');
+  assert.equal(Fretboard.classifyLiveNoteHarmony(64, am7, { root: 'A', mode: 'minor' }).role, '5');
+  assert.equal(Fretboard.classifyLiveNoteHarmony(67, am7, { root: 'A', mode: 'minor' }).role, 'b7');
+  assert.equal(Fretboard.classifyLiveNoteHarmony(62, am7, { root: 'A', mode: 'minor' }).role, 'scale');
+  assert.equal(Fretboard.classifyLiveNoteHarmony(58, am7, { root: 'A', mode: 'minor' }).role, 'outside');
+
+  // Verify renderFretboardSVG creates .fretboard-live-layer and updateLivePitchOverlay touches ONLY that layer
+  const fakeLayer = { innerHTML: '' };
+  const fakeContainer = {
+    innerHTML: '',
+    querySelector(sel) {
+      return sel === '.fretboard-live-layer' ? fakeLayer : null;
+    }
+  };
+  Fretboard.renderFretboardSVG(fakeContainer, { chord: am7, songKey: { root: 'A', mode: 'minor' } });
+  const staticSvg = fakeContainer.innerHTML;
+  assert.ok(staticSvg.includes('fretboard-live-layer'));
+
+  const ok = Fretboard.updateLivePitchOverlay(fakeContainer, {
+    positions: posA3,
+    harmony: Fretboard.classifyLiveNoteHarmony(57, am7, { root: 'A', mode: 'minor' }),
+    showAllEquivalents: true
+  });
+  assert.equal(ok, true);
+  assert.equal(fakeContainer.innerHTML, staticSvg, 'Static SVG innerHTML must NOT be rebuilt');
+  assert.ok(fakeLayer.innerHTML.includes('live-primary-marker'));
+  assert.ok(fakeLayer.innerHTML.includes('live-eq-marker'));
+
+  // Clear overlay
+  Fretboard.updateLivePitchOverlay(fakeContainer, null);
+  assert.equal(fakeLayer.innerHTML, '');
+});
+
 
 
 

@@ -144,5 +144,17 @@
   - [x] **全局半音阶 & 吉他定弦调音器（`js/tuner.js` + `#global-tuner-drawer`）**：内置 Standard / Drop D / Eb Standard / Open G / DADGAD 五种定弦预设、A4 基准（432 / 440 / 442 Hz）、交互式弦位参考音试听与锁定、以及全模式可用的顶栏抽屉入口。
   - [x] **防啸叫与调音静音保护（`js/guitar-rig.js`）**：支持 `setTunerMute` 调音期间自动静音箱头软件监听；切换至 `木吉他 Mic` 收音场景时自动切为 `diOnly` 硬件直通，杜绝扬声器啸叫反馈。
   - [x] 完成单元测试（32/32 通过）与浏览器全流程验收（零 Console Error），推送至 `origin/main`。
-- **提交记录**：已完成并推送至 `origin/main`（Phase 8 共享音高分析器、DI/Mic 收音预设与全局调音器）
+- **提交记录**：已完成并推送至 `origin/main`（Phase 8 共享音高分析器、DI/Mic 收音预设与全局调音器，`517c0a5`）
+
+---
+
+### [x] Phase 9：指板实时音符高亮覆盖层与 Live Pitch HUD 追踪面板
+- **涉及文件**：`js/fretboard.js`、`js/recorder.js`、`js/app.js`、`index.html`、`css/style.css`、`tests/run-tests.mjs`
+- **任务清单**：
+  - [x] **主推把位与等价同音位解算（`js/fretboard.js`）**：新增 `resolveLiveNotePositions`（优先遵守当前把位/CAGED 锁定窗口与上一音符就近连续性）与 `classifyLiveNoteHarmony`（映射根音/三音/五音/七音/经过音/外音及配色）。
+  - [x] **零重建 SVG 覆盖层更新（`.fretboard-live-layer`）**：`updateLivePitchOverlay` 仅轻量刷新独立 `<g class="fretboard-live-layer">` 节点（脉冲实心主推环 + 可选虚线等价同音环），确保 30–60fps 流畅追踪。
+  - [x] **Live Pitch HUD 状态面板（`#live-pitch-panel`）**：在 `Solo 即兴` 指板抽屉内显示当前音名/频率、主推弦品与同音位置、和弦色彩徽标、音准/推弦偏移条（`Bend +X.X`）以及最近 8 音迷你轨迹条；`试听示例 DI` 亦可直连 `dryTapNode` 实时驱动指板追踪。
+  - [x] 完成单元测试（33/33 通过）与浏览器实时追踪实测（零 Console Error），推送至 `origin/main`。
+- **提交记录**：已完成并推送至 `origin/main`（Phase 9 指板实时音符覆盖层与 Live Pitch HUD 面板）
+
 
