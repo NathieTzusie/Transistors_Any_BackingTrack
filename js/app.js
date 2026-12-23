@@ -1,9 +1,19 @@
 (function (root) {
   'use strict';
 
-  const { Chords, SongForm, HarmonyAdvisor, LeadSheet, Patterns, AudioEngine, Fretboard, Storage, SpeedTrainer, GuitarRig, Recorder, SoloTranscriber, MidiExport, EarTrainer, WorkspaceModes } = root.BackingTrack;
+  const { Chords, SongForm, HarmonyAdvisor, LeadSheet, Patterns, AudioEngine, Fretboard, Storage, SpeedTrainer, GuitarRig, PitchAnalyzer, Tuner, Recorder, SoloTranscriber, MidiExport, EarTrainer, WorkspaceModes } = root.BackingTrack;
 
   const MAX_MAIN_BARS = 16;
+  const CAPTURE_PROFILE_KEY = 'transistor_backing_capture_profile_v1';
+
+  function loadSavedCaptureProfile() {
+    try {
+      const v = typeof localStorage !== 'undefined' ? localStorage.getItem(CAPTURE_PROFILE_KEY) : null;
+      return v === 'mic' ? 'mic' : 'di';
+    } catch (_) {
+      return 'di';
+    }
+  }
 
   // Application State
   const state = {
@@ -37,6 +47,13 @@
     fretboardOpen: true,
     fretPosition: 'all',
     cagedShape: 'off',
+    captureProfile: loadSavedCaptureProfile(),
+    tunerOpen: false,
+    tunerMode: 'guitar',
+    tunerPresetId: 'standard',
+    tunerA4Hz: 440,
+    tunerLockedStringIdx: null,
+    tunerMuteRig: true,
     loopRange: null,
     irPreviewOpen: false,
     earRevealed: false,
@@ -64,6 +81,9 @@
   const earSession = EarTrainer ? EarTrainer.createSession() : null;
   let earSingleBarLoopOwned = false;
   let rigMeterTimerId = null;
+  let liveAnalyzer = null;
+  let tunerRafId = null;
+  let syncRigStatusUIRef = null;
 
   // DOM Cache
   const el = {};
@@ -77,7 +97,7 @@
       'solo-ab-start', 'solo-ab-end', 'btn-solo-ab-clear',
       'fret-position-select', 'caged-shape-group',
       'solo-rig-panel', 'rig-engine-badge', 'btn-rig-input', 'rig-device-select', 'rig-channel-select',
-      'rig-meter-fill', 'rig-clip-led', 'rig-monitor-mode',
+      'rig-capture-profile', 'rig-meter-fill', 'rig-clip-led', 'rig-monitor-mode',
       'btn-rig-demo-di', 'btn-rig-record', 'btn-rig-reamp', 'rig-take-badge', 'btn-rig-clear-take', 'btn-rig-export', 'btn-rig-transcribe',
       'solo-tab-modal', 'solo-tab-summary', 'solo-tab-viewport',
       'tab-quantize-select', 'tab-sensitivity-select',
@@ -101,6 +121,9 @@
       'btn-play', 'btn-stop', 'loop-mode', 'btn-arm-outro',
       'btn-metronome', 'sound-mode', 'sample-status-badge', 'btn-export-wav', 'bpm-input', 'bpm-range', 'btn-tap-tempo',
       'global-master-vol', 'global-master-vol-val', 'btn-toggle-global-mixer', 'global-mixer-drawer', 'btn-reset-global-mixer',
+      'btn-toggle-tuner', 'global-tuner-drawer', 'btn-tuner-input', 'tuner-capture-profile', 'tuner-channel-select',
+      'tuner-mute-rig', 'tuner-status-badge', 'tuner-note-name', 'tuner-freq-hz', 'tuner-cents-badge',
+      'tuner-guidance', 'tuner-needle', 'tuner-mode-switch', 'tuner-preset-select', 'tuner-a4-select', 'tuner-string-buttons',
       'btn-bars-dec', 'btn-bars-inc', 'main-bars-val', 'time-sig',
       'key-root', 'key-mode', 'auto-transpose-toggle', 'key-transpose-banner',
       'transpose-banner-msg', 'transpose-banner-preview', 'btn-confirm-transpose',
@@ -3422,7 +3445,31 @@
         el['btn-rig-input'].classList.toggle('btn-toggle', true);
         el['btn-rig-input'].classList.toggle('active', status.inputConnected);
       }
+      if (el['btn-tuner-input']) {
+        el['btn-tuner-input'].textContent = status.inputConnected ? '已连接 (断开)' : '连接声卡 / 麦';
+        el['btn-tuner-input'].classList.toggle('active', status.inputConnected);
+      }
+      if (el['rig-capture-profile'] && status.inputProfile) {
+        el['rig-capture-profile'].value = status.inputProfile;
+      }
+      if (el['tuner-capture-profile'] && status.inputProfile) {
+        el['tuner-capture-profile'].value = status.inputProfile;
+      }
+      if (el['rig-monitor-mode'] && status.monitorMode) {
+        el['rig-monitor-mode'].value = status.monitorMode;
+      }
+      if (el['tuner-status-badge']) {
+        if (status.inputConnected) {
+          const profLabel = status.inputProfile === 'mic' ? '木吉他 Mic' : '电吉他 DI';
+          el['tuner-status-badge'].textContent = status.tunerMuted
+            ? `已连接 (${profLabel}) · 监听已静音`
+            : `已连接 (${profLabel})`;
+        } else {
+          el['tuner-status-badge'].textContent = '待机 · 可直接点右侧弦试听标准音';
+        }
+      }
     };
+    syncRigStatusUIRef = syncRigStatusUI;
 
     const syncTakeUI = () => {
       const info = recorder.getInfo();
@@ -3542,7 +3589,15 @@
 
     if (el['rig-channel-select']) {
       el['rig-channel-select'].addEventListener('change', (e) => {
-        rig.selectInputChannel(Number(e.target.value) || 0);
+        const ch = Number(e.target.value) || 0;
+        rig.selectInputChannel(ch);
+        if (el['tuner-channel-select']) el['tuner-channel-select'].value = String(ch);
+      });
+    }
+
+    if (el['rig-capture-profile']) {
+      el['rig-capture-profile'].addEventListener('change', (e) => {
+        setGlobalCaptureProfile(e.target.value);
       });
     }
 
@@ -4119,10 +4174,243 @@
     return true;
   }
 
+  function ensureLiveAnalyzer() {
+    if (!PitchAnalyzer || !rig) return null;
+    const dryTap = rig.getDryTapNode();
+    if (!dryTap) return null;
+    if (!liveAnalyzer) {
+      liveAnalyzer = PitchAnalyzer.createLiveAnalyzer(engine.getContext(), dryTap, { fftSize: 4096 });
+    }
+    return liveAnalyzer;
+  }
+
+  function setGlobalCaptureProfile(profileId, opts) {
+    const next = profileId === 'mic' ? 'mic' : 'di';
+    state.captureProfile = next;
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(CAPTURE_PROFILE_KEY, next);
+    } catch (_) {}
+    if (rig && typeof rig.setInputProfile === 'function') {
+      const res = rig.setInputProfile(next);
+      if (next === 'mic' && !(opts && opts.silent)) {
+        showToast(`已切至「木吉他 Mic」收音预设（监听已自动切为 ${res.monitorMode === 'diOnly' ? '硬件直通防啸叫' : res.monitorMode}）`);
+      } else if (!(opts && opts.silent)) {
+        showToast('已切至「电吉他 DI (声卡直连)」收音预设');
+      }
+    }
+    if (el['rig-capture-profile']) el['rig-capture-profile'].value = next;
+    if (el['tuner-capture-profile']) el['tuner-capture-profile'].value = next;
+    if (el['rhythm-capture-profile']) el['rhythm-capture-profile'].value = next;
+    if (syncRigStatusUIRef) syncRigStatusUIRef();
+  }
+
+  function renderTunerStringPegs(activeEval) {
+    if (!Tuner || !el['tuner-string-buttons']) return;
+    const preset = Tuner.getTuningPreset(state.tunerPresetId);
+    el['tuner-string-buttons'].innerHTML = preset.strings.map((s, idx) => {
+      const isLocked = state.tunerLockedStringIdx === idx;
+      const isTarget = activeEval && activeEval.active && activeEval.matchedStringIndex === idx;
+      const isInTune = isTarget && activeEval.status === 'in-tune';
+      const cls = ['tuner-peg-btn'];
+      if (isLocked) cls.push('is-locked');
+      if (isTarget) cls.push('is-target');
+      if (isInTune) cls.push('is-in-tune');
+      return `<button type="button" class="${cls.join(' ')}" data-tuner-str="${idx}" title="点击试听 ${s.label} (${s.note}) 标准音并锁定目标弦">${escapeHtml(s.label)}<small>${escapeHtml(s.note)}</small></button>`;
+    }).join('');
+  }
+
+  function updateTunerDisplay(ev) {
+    if (!ev || !el['tuner-note-name']) return;
+    const statusCls = ev.active ? `is-${ev.status}` : '';
+    const noteEl = el['tuner-note-name'];
+    noteEl.textContent = ev.active ? ev.noteName : '--';
+    noteEl.className = `tuner-note-hero ${statusCls}`.trim();
+
+    if (el['tuner-freq-hz']) {
+      el['tuner-freq-hz'].textContent = ev.active ? `${ev.freq.toFixed(1)} Hz` : '0.0 Hz';
+    }
+    if (el['tuner-cents-badge']) {
+      const sign = ev.cents > 0 ? '+' : '';
+      el['tuner-cents-badge'].textContent = ev.active ? `${sign}${ev.cents.toFixed(1)}¢` : '0.0¢';
+      el['tuner-cents-badge'].className = `tuner-cents-badge ${statusCls}`.trim();
+    }
+    if (el['tuner-guidance']) {
+      el['tuner-guidance'].textContent = ev.guidanceText || '请拨响琴弦…';
+      el['tuner-guidance'].className = `tuner-guidance ${statusCls}`.trim();
+    }
+    if (el['tuner-needle']) {
+      const pct = ev.active ? (50 + (ev.displayCents / 50) * 48) : 50;
+      el['tuner-needle'].style.left = `${Math.max(2, Math.min(98, pct)).toFixed(1)}%`;
+      el['tuner-needle'].className = `tuner-needle ${statusCls}`.trim();
+    }
+    renderTunerStringPegs(ev);
+  }
+
+  function stopTunerLoop() {
+    if (tunerRafId) {
+      cancelAnimationFrame(tunerRafId);
+      tunerRafId = null;
+    }
+  }
+
+  function startTunerLoop() {
+    if (tunerRafId || !state.tunerOpen || !Tuner || !PitchAnalyzer) return;
+    const tick = () => {
+      if (!state.tunerOpen) {
+        tunerRafId = null;
+        return;
+      }
+      const analyzer = ensureLiveAnalyzer();
+      if (analyzer) {
+        const pitch = analyzer.readPitchFrame(state.captureProfile, state.tunerA4Hz);
+        const ev = Tuner.evaluateTuning(pitch, {
+          mode: state.tunerMode,
+          tuningId: state.tunerPresetId,
+          lockedStringIdx: state.tunerMode === 'guitar' ? state.tunerLockedStringIdx : null,
+          a4Hz: state.tunerA4Hz
+        });
+        updateTunerDisplay(ev);
+      }
+      tunerRafId = requestAnimationFrame(tick);
+    };
+    tunerRafId = requestAnimationFrame(tick);
+  }
+
+  function bindTunerControls() {
+    if (!Tuner || !el['btn-toggle-tuner'] || !el['global-tuner-drawer']) return;
+
+    if (el['tuner-preset-select']) {
+      el['tuner-preset-select'].innerHTML = Tuner.TUNING_PRESETS
+        .map((p) => `<option value="${escapeAttr(p.id)}">${escapeHtml(p.label)}</option>`)
+        .join('');
+      el['tuner-preset-select'].value = state.tunerPresetId;
+    }
+    if (el['tuner-capture-profile']) {
+      el['tuner-capture-profile'].value = state.captureProfile;
+    }
+    renderTunerStringPegs(null);
+
+    el['btn-toggle-tuner'].addEventListener('click', () => {
+      state.tunerOpen = !state.tunerOpen;
+      el['global-tuner-drawer'].classList.toggle('hidden', !state.tunerOpen);
+      el['btn-toggle-tuner'].classList.toggle('active', state.tunerOpen);
+      el['btn-toggle-tuner'].setAttribute('aria-expanded', state.tunerOpen ? 'true' : 'false');
+      el['btn-toggle-tuner'].textContent = state.tunerOpen ? '调音器 ▴' : '调音器 ▾';
+      if (rig && typeof rig.setTunerMute === 'function') {
+        rig.setTunerMute(state.tunerOpen && state.tunerMuteRig);
+      }
+      if (state.tunerOpen) {
+        if (liveAnalyzer) liveAnalyzer.resetTracker();
+        startTunerLoop();
+      } else {
+        stopTunerLoop();
+      }
+    });
+
+    if (el['btn-tuner-input'] && rig) {
+      el['btn-tuner-input'].addEventListener('click', async () => {
+        if (rig.isInputConnected()) {
+          rig.disconnectLiveInput();
+          showToast('已断开声卡 / 麦克风输入');
+          return;
+        }
+        try {
+          // Invoke getUserMedia synchronously on the user click tick (iPadOS safe)
+          const info = await rig.connectLiveInput({
+            deviceId: el['rig-device-select'] ? el['rig-device-select'].value : '',
+            channel: el['tuner-channel-select'] ? Number(el['tuner-channel-select'].value) : 0
+          });
+          if (state.tunerOpen && state.tunerMuteRig && typeof rig.setTunerMute === 'function') {
+            rig.setTunerMute(true);
+          }
+          ensureLiveAnalyzer();
+          startTunerLoop();
+          showToast(`调音器已连接：${info.label}（Ch ${info.channel + 1}）`);
+        } catch (err) {
+          showToast('输入连接失败：' + ((err && err.message) || '未授权或无输入设备'));
+        }
+      });
+    }
+
+    if (el['tuner-capture-profile']) {
+      el['tuner-capture-profile'].addEventListener('change', (e) => {
+        setGlobalCaptureProfile(e.target.value);
+      });
+    }
+
+    if (el['tuner-channel-select'] && rig) {
+      el['tuner-channel-select'].addEventListener('change', (e) => {
+        const ch = Number(e.target.value) || 0;
+        rig.selectInputChannel(ch);
+        if (el['rig-channel-select']) el['rig-channel-select'].value = String(ch);
+      });
+    }
+
+    if (el['tuner-mute-rig']) {
+      el['tuner-mute-rig'].addEventListener('change', (e) => {
+        state.tunerMuteRig = Boolean(e.target.checked);
+        if (rig && typeof rig.setTunerMute === 'function') {
+          rig.setTunerMute(state.tunerOpen && state.tunerMuteRig);
+        }
+      });
+    }
+
+    if (el['tuner-mode-switch']) {
+      el['tuner-mode-switch'].addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-tuner-mode]');
+        if (!btn) return;
+        state.tunerMode = btn.dataset.tunerMode === 'chromatic' ? 'chromatic' : 'guitar';
+        if (state.tunerMode === 'chromatic') state.tunerLockedStringIdx = null;
+        el['tuner-mode-switch'].querySelectorAll('[data-tuner-mode]').forEach((b) => {
+          b.classList.toggle('active', b.dataset.tunerMode === state.tunerMode);
+        });
+        renderTunerStringPegs(null);
+      });
+    }
+
+    if (el['tuner-preset-select']) {
+      el['tuner-preset-select'].addEventListener('change', (e) => {
+        state.tunerPresetId = e.target.value || 'standard';
+        state.tunerLockedStringIdx = null;
+        renderTunerStringPegs(null);
+      });
+    }
+
+    if (el['tuner-a4-select']) {
+      el['tuner-a4-select'].addEventListener('change', (e) => {
+        state.tunerA4Hz = Number(e.target.value) || 440;
+      });
+    }
+
+    if (el['tuner-string-buttons']) {
+      el['tuner-string-buttons'].addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-tuner-str]');
+        if (!btn) return;
+        const idx = Number(btn.dataset.tunerStr);
+        const preset = Tuner.getTuningPreset(state.tunerPresetId);
+        const str = preset.strings[idx];
+        if (!str) return;
+        state.tunerLockedStringIdx = state.tunerLockedStringIdx === idx ? null : idx;
+        Tuner.playReferenceTone(engine.getContext(), str.midi, state.tunerA4Hz, 1.5);
+        const ev = Tuner.evaluateTuning(null, {
+          mode: state.tunerMode,
+          tuningId: state.tunerPresetId,
+          lockedStringIdx: state.tunerLockedStringIdx,
+          a4Hz: state.tunerA4Hz
+        });
+        updateTunerDisplay(ev);
+      });
+    }
+
+    // Apply saved capture profile quietly on startup
+    setGlobalCaptureProfile(state.captureProfile, { silent: true });
+  }
+
   function init() {
     cacheElements();
     bindGlobalControls();
     bindGuitarRigControls();
+    bindTunerControls();
     const loadedFromHash = tryLoadFromUrlHash();
     if (!loadedFromHash) {
       loadPreset('rock-am');

@@ -336,6 +336,7 @@
     let gateTimerId = null;
 
     let demoSource = null;
+    let tunerMuted = false;
     let onStatusChange = typeof options.onStatusChange === 'function' ? options.onStatusChange : null;
 
     const params = {
@@ -350,6 +351,7 @@
       reverbMix: 0.2,
       masterLevel: 0.85,
       monitorMode: 'wet', // 'wet' | 'diOnly'
+      inputProfile: 'di', // 'di' | 'mic'
       inputGainDb: 0
     };
 
@@ -508,7 +510,7 @@
       inputAnalyser.fftSize = 512;
 
       liveMonitorGate = ctx.createGain();
-      liveMonitorGate.gain.value = params.monitorMode === 'wet' ? 1 : 0;
+      liveMonitorGate.gain.value = (tunerMuted || params.monitorMode === 'diOnly') ? 0 : 1;
 
       reampInputNode = ctx.createGain();
       chainInputNode = ctx.createGain();
@@ -902,11 +904,40 @@
         rigMasterGain.gain.setTargetAtTime(Math.max(0, Math.min(1.5, Number(params.masterLevel) || 0)), now, 0.015);
       }
       if (patch.monitorMode !== undefined && liveMonitorGate) {
-        liveMonitorGate.gain.setTargetAtTime(params.monitorMode === 'diOnly' ? 0 : 1, now, 0.015);
+        const targetGain = (tunerMuted || params.monitorMode === 'diOnly') ? 0 : 1;
+        liveMonitorGate.gain.setTargetAtTime(targetGain, now, 0.015);
       }
       if (patch.inputGainDb !== undefined && liveInputGain) {
         liveInputGain.gain.setTargetAtTime(dbToLinear(params.inputGainDb), now, 0.015);
       }
+    }
+
+    function applyLiveMonitorGate() {
+      if (!ctx || !liveMonitorGate) return;
+      const targetGain = (tunerMuted || params.monitorMode === 'diOnly') ? 0 : 1;
+      liveMonitorGate.gain.setTargetAtTime(targetGain, ctx.currentTime, 0.015);
+    }
+
+    function setTunerMute(muted) {
+      tunerMuted = Boolean(muted);
+      applyLiveMonitorGate();
+      notifyStatus();
+      return tunerMuted;
+    }
+
+    function setInputProfile(profile) {
+      const next = profile === 'mic' ? 'mic' : 'di';
+      params.inputProfile = next;
+      // Prevent acoustic speaker feedback howl when switching to microphone capture
+      if (next === 'mic' && params.monitorMode === 'wet') {
+        params.monitorMode = 'diOnly';
+      }
+      applyLiveMonitorGate();
+      notifyStatus();
+      return {
+        inputProfile: params.inputProfile,
+        monitorMode: params.monitorMode
+      };
     }
 
     async function enumerateInputDevices() {
@@ -1106,6 +1137,8 @@
         ampId: params.ampId,
         cabId: params.cabId,
         monitorMode: params.monitorMode,
+        inputProfile: params.inputProfile,
+        tunerMuted,
         latencyInfo: getLatencyInfo()
       };
     }
@@ -1123,6 +1156,10 @@
       getLatencyInfo,
       getParams: () => Object.assign({}, params),
       setParams,
+      setTunerMute,
+      isTunerMuted: () => tunerMuted,
+      setInputProfile,
+      getInputProfile: () => params.inputProfile,
       getAmpList: () => ampList.slice(),
       getCabList: () => cabList.slice(),
       selectAmpModel,

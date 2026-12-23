@@ -134,3 +134,15 @@
   - [x] **`盲听练耳` 进阶子题型扩展**：在 `盲听练耳` 面板内新增题型切换（`和弦进行闯关` / `单和弦色彩辨析` / `音程与调式色彩盲听`），覆盖 `maj7 / 7 / m7 / m7b5 / dim7 / 7#9 / sus4` 等核心电吉他色彩听辨。
   - [x] 完成全套单元测试与四大工作区全量浏览器回归验收，更新 `ROADMAP.md` 与 `README.md` 并推送至 `origin/main`。
 - **提交记录**：已完成并推送至 `origin/main`（Phase 7 智能和声推荐助手、可打印和弦谱 Lead Sheet 与三模式盲听练耳）
+
+---
+
+### [x] Phase 8：共享实时音高分析底座、DI / Mic 双收音预设与全局精准调音器
+- **涉及文件**：`js/pitch-analyzer.js`（新增）、`js/tuner.js`（新增）、`js/guitar-rig.js`、`js/app.js`、`index.html`、`css/style.css`、`tests/run-tests.mjs`
+- **任务清单**：
+  - [x] **共享实时音高分析模块（`js/pitch-analyzer.js`）**：提供 `电吉他 DI` / `木吉他 Mic` 双收音场景预设、4096-pt 高精度 YIN 基频检测（低至 Drop D2 实测误差 `< 0.01¢`）、3 帧中值 + EMA 平滑与 Goertzel 12 维音级能量分布（Chromagram，供 Phase 10 和弦覆盖复用）。
+  - [x] **全局半音阶 & 吉他定弦调音器（`js/tuner.js` + `#global-tuner-drawer`）**：内置 Standard / Drop D / Eb Standard / Open G / DADGAD 五种定弦预设、A4 基准（432 / 440 / 442 Hz）、交互式弦位参考音试听与锁定、以及全模式可用的顶栏抽屉入口。
+  - [x] **防啸叫与调音静音保护（`js/guitar-rig.js`）**：支持 `setTunerMute` 调音期间自动静音箱头软件监听；切换至 `木吉他 Mic` 收音场景时自动切为 `diOnly` 硬件直通，杜绝扬声器啸叫反馈。
+  - [x] 完成单元测试（32/32 通过）与浏览器全流程验收（零 Console Error），推送至 `origin/main`。
+- **提交记录**：已完成并推送至 `origin/main`（Phase 8 共享音高分析器、DI/Mic 收音预设与全局调音器）
+

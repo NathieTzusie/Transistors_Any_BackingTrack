@@ -6,7 +6,7 @@
   <title>Transistor Backing Studio · 电吉他 Solo 伴奏工作站</title>
   <meta name="description" content="网页版电吉他 Solo 伴奏生成工作站：支持自定义和弦进行转译、拖拽编曲、16小节多轨时间轴、钢琴/民谣吉他/贝斯/架子鼓伴奏与动态指板音阶提示。" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231C1E22'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23E59A3B' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23E05246'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/style.css?v=21" />
+  <link rel="stylesheet" href="css/style.css?v=22" />
 </head>
 <body>
   <div class="studio-shell">
@@ -56,6 +56,7 @@
           <input id="global-master-vol" class="range-slider global-master-slider" type="range" min="0" max="125" value="88" aria-label="伴奏总音量" />
           <span id="global-master-vol-val" class="global-vol-val">88%</span>
           <button id="btn-toggle-global-mixer" class="btn btn-sm btn-toggle" type="button" aria-expanded="false" aria-controls="global-mixer-drawer" title="展开/收起四轨独立音量与静音/独奏调音台">调音台 ▾</button>
+          <button id="btn-toggle-tuner" class="btn btn-sm btn-toggle" type="button" aria-expanded="false" aria-controls="global-tuner-drawer" title="打开/收起全局精准调音器（全模式可用）">调音器 ▾</button>
         </div>
 
         <div class="global-core-params">
@@ -133,6 +134,70 @@
         </div>
         <div class="global-mixer-actions">
           <button id="btn-reset-global-mixer" class="btn btn-sm" type="button" title="重置总音量及各轨为均衡默认音量并取消静音/独奏">重置音量</button>
+        </div>
+      </div>
+
+      <div id="global-tuner-drawer" class="global-tuner-drawer hidden" aria-label="全局精准调音器">
+        <div class="tuner-col tuner-io-col">
+          <div class="tuner-row">
+            <button id="btn-tuner-input" class="btn btn-sm btn-toggle" type="button">连接声卡 / 麦</button>
+            <select id="tuner-capture-profile" class="select-ctrl select-xs" aria-label="收音场景预设">
+              <option value="di">电吉他 DI</option>
+              <option value="mic">木吉他 Mic</option>
+            </select>
+            <select id="tuner-channel-select" class="select-ctrl select-xs" aria-label="调音器输入通道">
+              <option value="0">Ch 1</option>
+              <option value="1">Ch 2</option>
+            </select>
+          </div>
+          <div class="tuner-row">
+            <label class="switch-label" title="打开调音器时自动静音箱头软件监听，防止高增益啸叫">
+              <input id="tuner-mute-rig" type="checkbox" checked />
+              调音时静音监听
+            </label>
+            <span id="tuner-status-badge" class="daw-hint">待机 · 可直接点右侧弦试听标准音</span>
+          </div>
+        </div>
+
+        <div class="tuner-col tuner-meter-col">
+          <div class="tuner-readout-row">
+            <span id="tuner-note-name" class="tuner-note-hero">--</span>
+            <div class="tuner-meta-stack">
+              <span id="tuner-freq-hz" class="tuner-freq-hz">0.0 Hz</span>
+              <span id="tuner-cents-badge" class="tuner-cents-badge">0.0¢</span>
+            </div>
+            <span id="tuner-guidance" class="tuner-guidance">请拨响琴弦…</span>
+          </div>
+          <div class="tuner-gauge" aria-label="音准偏移刻度">
+            <div class="tuner-gauge-track">
+              <div class="tuner-gauge-zone"></div>
+              <div class="tuner-gauge-center"></div>
+              <div id="tuner-needle" class="tuner-needle" style="left:50%;"></div>
+            </div>
+            <div class="tuner-gauge-ticks">
+              <span>-50¢</span>
+              <span>-25¢</span>
+              <span>0¢</span>
+              <span>+25¢</span>
+              <span>+50¢</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="tuner-col tuner-preset-col">
+          <div class="tuner-row">
+            <div id="tuner-mode-switch" class="segmented-ctrl segmented-ctrl-sm" role="group" aria-label="调音模式">
+              <button type="button" class="seg-btn active" data-tuner-mode="guitar">吉他弦位</button>
+              <button type="button" class="seg-btn" data-tuner-mode="chromatic">半音阶</button>
+            </div>
+            <select id="tuner-preset-select" class="select-ctrl select-xs" aria-label="吉他定弦预设"></select>
+            <select id="tuner-a4-select" class="select-ctrl select-xs" aria-label="A4 基准频率">
+              <option value="432">432 Hz</option>
+              <option value="440" selected>440 Hz</option>
+              <option value="442">442 Hz</option>
+            </select>
+          </div>
+          <div id="tuner-string-buttons" class="tuner-string-buttons" role="group" aria-label="弦位参考音与目标锁定"></div>
         </div>
       </div>
 
@@ -537,6 +602,10 @@
               <div class="rig-meter-bar"><div id="rig-meter-fill" class="rig-meter-fill"></div></div>
               <i id="rig-clip-led" class="activity-led"></i>
             </div>
+            <select id="rig-capture-profile" class="select-ctrl select-xs" aria-label="收音场景模式" title="切换电吉他声卡直连 DI 或木吉他麦克风收音参数">
+              <option value="di">电吉他 DI</option>
+              <option value="mic">木吉他 Mic</option>
+            </select>
             <select id="rig-monitor-mode" class="select-ctrl select-xs" aria-label="监听模式">
               <option value="wet">软件实时监听 (Wet)</option>
               <option value="diOnly">硬件直通监听 (仅录DI)</option>
@@ -798,12 +867,14 @@
   <script src="js/fretboard.js?v=8"></script>
   <script src="js/storage.js?v=20"></script>
   <script src="js/speed-trainer.js?v=8"></script>
-  <script src="js/guitar-rig.js?v=11"></script>
+  <script src="js/guitar-rig.js?v=22"></script>
+  <script src="js/pitch-analyzer.js?v=22"></script>
+  <script src="js/tuner.js?v=22"></script>
   <script src="js/recorder.js?v=21"></script>
   <script src="js/solo-transcriber.js?v=21"></script>
   <script src="js/midi-export.js?v=21"></script>
   <script src="js/ear-trainer.js?v=8"></script>
   <script src="js/workspace-modes.js?v=8"></script>
-  <script src="js/app.js?v=21"></script>
+  <script src="js/app.js?v=22"></script>
 </body>
 </html>

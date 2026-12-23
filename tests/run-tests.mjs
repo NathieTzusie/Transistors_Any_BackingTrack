@@ -1716,6 +1716,113 @@ test('SoloTranscriber accurately transcribes Dry DI melody to MIDI notes, DP gui
   assert.ok(fullSum.trackNames.includes('Electric Guitar Solo'));
 });
 
+test('Phase 8: PitchAnalyzer detects guitar fundamentals (< 1.2 cent), smooths octave glitches, and computes chromagram', () => {
+  const PitchAnalyzer = require('../js/pitch-analyzer.js');
+  const sr = 48000;
+  const N = 4096;
+
+  const makeTone = (freq, amp = 0.5, harm = 0.25) => {
+    const buf = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      const t = i / sr;
+      buf[i] = amp * (Math.sin(2 * Math.PI * freq * t) + harm * Math.sin(4 * Math.PI * freq * t));
+    }
+    return buf;
+  };
+
+  // Standard & Drop D fundamentals
+  const targets = [
+    { name: 'Drop D2', freq: 73.4162 },
+    { name: 'E2', freq: 82.4069 },
+    { name: 'A2', freq: 110.0 },
+    { name: 'G3', freq: 195.9977 },
+    { name: 'E4', freq: 329.6276 }
+  ];
+  for (const tgt of targets) {
+    const res = PitchAnalyzer.detectPitchYinRealtime(makeTone(tgt.freq), sr, { profile: 'di', a4Hz: 440 });
+    assert.ok(res.detected, `Expected pitch detected for ${tgt.name}`);
+    const centErr = Math.abs(1200 * Math.log2(res.freq / tgt.freq));
+    assert.ok(centErr < 1.2, `Expected <1.2 cent error for ${tgt.name}, got ${centErr.toFixed(3)} cents (freq=${res.freq.toFixed(3)})`);
+  }
+
+  // Detuned +15 cents check
+  const sharpA2 = 110 * Math.pow(2, 15 / 1200);
+  const sharpRes = PitchAnalyzer.detectPitchYinRealtime(makeTone(sharpA2), sr, { profile: 'di', a4Hz: 440 });
+  assert.ok(sharpRes.detected);
+  assert.ok(Math.abs(sharpRes.cents - 15) < 1.2, `Expected +15¢ offset, got ${sharpRes.cents}¢`);
+
+  // Silence gating
+  const silentRes = PitchAnalyzer.detectPitchYinRealtime(new Float32Array(N), sr, { profile: 'di' });
+  assert.equal(silentRes.detected, false);
+
+  // Tracker rejects 1-frame octave glitch
+  const tracker = PitchAnalyzer.createPitchTracker({ emaAlpha: 0.35, holdMs: 200 });
+  const base = { detected: true, freq: 110, midiFloat: 45, midi: 45, cents: 0, clarity: 0.95, rms: 0.2, rmsDb: -14 };
+  const glitch = { detected: true, freq: 220, midiFloat: 57, midi: 57, cents: 0, clarity: 0.9, rms: 0.2, rmsDb: -14 };
+  tracker.push(base, 0, 440);
+  const afterGlitch = tracker.push(glitch, 20, 440);
+  assert.equal(afterGlitch.midi, 45, 'Median/startup guard should reject 1-frame octave spike');
+  const recovered = tracker.push(base, 40, 440);
+  assert.equal(recovered.midi, 45);
+  const held = tracker.push({ detected: false, rms: 0, rmsDb: -120, clarity: 0 }, 120, 440);
+  assert.equal(held.detected, true);
+  assert.equal(held.held, true);
+  const expired = tracker.push({ detected: false, rms: 0, rmsDb: -120, clarity: 0 }, 400, 440);
+  assert.equal(expired.detected, false);
+
+  // Chromagram peaks strongly on A (pc=9) for A3 tone
+  const chroma = PitchAnalyzer.computeChromagram(makeTone(220, 0.5, 0.1), sr);
+  assert.equal(chroma.length, 12);
+  assert.ok(chroma[9] > 0.95, `Expected A pitch class peak near 1.0, got ${chroma[9]}`);
+  assert.ok(chroma[0] < 0.25, `Expected non-harmonic C pitch class low, got ${chroma[0]}`);
+});
+
+test('Phase 8: Tuner evaluates guitar presets, chromatic mode, A4=432Hz calibration, and GuitarRig mic auto-diOnly', () => {
+  const Tuner = require('../js/tuner.js');
+  const GuitarRig = require('../js/guitar-rig.js');
+
+  assert.equal(Tuner.TUNING_PRESETS.length, 5);
+
+  // Standard E2 in tune
+  const inTune = Tuner.evaluateTuning({ detected: true, freq: 82.4069, midiFloat: 40.01 }, { mode: 'guitar', tuningId: 'standard', a4Hz: 440 });
+  assert.equal(inTune.status, 'in-tune');
+  assert.equal(inTune.matchedStringLabel, '6E');
+
+  // Flat A2 (-18 cents)
+  const flatA = Tuner.evaluateTuning({ detected: true, freq: 110 * Math.pow(2, -18 / 1200) }, { mode: 'guitar', tuningId: 'standard', a4Hz: 440 });
+  assert.equal(flatA.status, 'flat');
+  assert.equal(flatA.matchedStringLabel, '5A');
+  assert.ok(flatA.guidanceText.includes('拧紧'));
+
+  // Drop D recognizes 6D at ~73.42Hz
+  const dropD = Tuner.evaluateTuning({ detected: true, freq: 73.4162 }, { mode: 'guitar', tuningId: 'dropD', a4Hz: 440 });
+  assert.equal(dropD.status, 'in-tune');
+  assert.equal(dropD.matchedStringLabel, '6D');
+
+  // Eb Standard recognizes 6Eb at ~77.78Hz
+  const eb6 = Tuner.evaluateTuning({ detected: true, freq: 440 * Math.pow(2, (39 - 69) / 12) }, { mode: 'guitar', tuningId: 'ebStandard', a4Hz: 440 });
+  assert.equal(eb6.status, 'in-tune');
+  assert.equal(eb6.matchedStringLabel, '6Eb');
+
+  // Chromatic A4=432Hz calibration
+  const chrom432 = Tuner.evaluateTuning({ detected: true, freq: 432 }, { mode: 'chromatic', a4Hz: 432 });
+  assert.equal(chrom432.status, 'in-tune');
+  assert.equal(chrom432.fullName, 'A4');
+
+  // GuitarRig mic profile auto-disables wet monitoring to prevent speaker feedback
+  const rig = GuitarRig.createRig(() => null);
+  assert.equal(rig.getInputProfile(), 'di');
+  assert.equal(rig.getParams().monitorMode, 'wet');
+  const micRes = rig.setInputProfile('mic');
+  assert.equal(micRes.inputProfile, 'mic');
+  assert.equal(micRes.monitorMode, 'diOnly');
+  assert.equal(rig.getStatus().inputProfile, 'mic');
+  assert.equal(rig.getStatus().monitorMode, 'diOnly');
+  assert.equal(rig.setTunerMute(true), true);
+  assert.equal(rig.getStatus().tunerMuted, true);
+  assert.equal(rig.setTunerMute(false), false);
+});
+
 
 
 
