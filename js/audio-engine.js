@@ -1717,89 +1717,133 @@
       });
     }
 
+    function getUnmutedPreviewBuses(ctx) {
+      const previewInput = ctx.createGain();
+      previewInput.gain.value = 0.92;
+      previewInput.connect(buses.compressor);
+      return {
+        channels: {
+          piano: { input: previewInput },
+          guitar: { input: previewInput },
+          bass: { input: previewInput },
+          drums: { input: previewInput }
+        },
+        clickGain: buses.clickGain,
+        compressor: buses.compressor,
+        masterGain: buses.masterGain,
+        noiseBuffer: buses.noiseBuffer
+      };
+    }
+
     function auditionStrumPattern(steps, chord, bpm, beatsPerBar) {
       if (!Array.isArray(steps) || !steps.length) return;
       const ctx = ensureContext();
-      const Chords = root.BackingTrack.Chords;
-      const bpb = Number(beatsPerBar) || 4;
-      const safeBpm = Math.max(40, Math.min(240, Number(bpm) || 100));
-      const secPerBeat = 60 / safeBpm;
-      const stepDurBeats = bpb / steps.length;
-      const targetChord = (chord && chord.type === 'chord')
-        ? chord
-        : (Chords ? Chords.parseChord('Am', { root: 'A', mode: 'minor' }) : null);
-      const voicing = (targetChord && Chords) ? Chords.buildGuitarVoicing(targetChord) : [45, 52, 57, 60, 64];
-      const baseWhen = ctx.currentTime + 0.03;
-      const activeBank = (soundMode === 'sampled' && sampleStatus.state === 'ready') ? decodedSampleBank : null;
+      const schedule = () => {
+        const Chords = root.BackingTrack.Chords;
+        const bpb = Number(beatsPerBar) || 4;
+        const safeBpm = Math.max(40, Math.min(240, Number(bpm) || 100));
+        const secPerBeat = 60 / safeBpm;
+        const stepDurBeats = bpb / steps.length;
+        const targetChord = (chord && chord.type === 'chord')
+          ? chord
+          : (Chords ? Chords.parseChord('Am', { root: 'A', mode: 'minor' }) : null);
+        const voicing = (targetChord && Chords) ? Chords.buildGuitarVoicing(targetChord) : [45, 52, 57, 60, 64];
+        const baseWhen = ctx.currentTime + 0.03;
+        const activeBank = getActiveDecodedBank();
+        const previewBuses = getUnmutedPreviewBuses(ctx);
 
-      steps.forEach((tok, idx) => {
-        if (!tok || tok === '-') return;
-        const when = baseWhen + idx * stepDurBeats * secPerBeat;
-        if (tok === 'X') {
-          scheduleEventOnBus(ctx, buses, {
+        steps.forEach((tok, idx) => {
+          if (!tok || tok === '-') return;
+          const when = baseWhen + idx * stepDurBeats * secPerBeat;
+          if (tok === 'X') {
+            scheduleEventOnBus(ctx, previewBuses, {
+              instrument: 'guitar',
+              notes: voicing.slice(-4),
+              durationBeats: 0.14,
+              velocity: 0.68,
+              articulation: 'mute',
+              isMute: true
+            }, when, secPerBeat, trackers, activeBank);
+            return;
+          }
+          const isDown = tok === 'D' || tok === 'D>';
+          const isAccent = tok === 'D>' || tok === 'U>';
+          const chosenNotes = isAccent ? voicing : (isDown ? voicing : voicing.slice(-4));
+          scheduleEventOnBus(ctx, previewBuses, {
             instrument: 'guitar',
-            notes: voicing.slice(-4),
-            durationBeats: 0.14,
-            velocity: 0.68,
-            articulation: 'mute',
-            isMute: true
+            notes: chosenNotes,
+            durationBeats: Math.max(0.28, stepDurBeats * 1.45),
+            velocity: isAccent ? 0.92 : 0.66,
+            articulation: isDown ? 'strumDown' : 'strumUp'
           }, when, secPerBeat, trackers, activeBank);
-          return;
-        }
-        const isDown = tok === 'D' || tok === 'D>';
-        const isAccent = tok === 'D>' || tok === 'U>';
-        const chosenNotes = isAccent ? voicing : (isDown ? voicing : voicing.slice(-4));
-        scheduleEventOnBus(ctx, buses, {
-          instrument: 'guitar',
-          notes: chosenNotes,
-          durationBeats: Math.max(0.28, stepDurBeats * 1.45),
-          velocity: isAccent ? 0.92 : 0.66,
-          articulation: isDown ? 'strumDown' : 'strumUp'
-        }, when, secPerBeat, trackers, activeBank);
-      });
+        });
+      };
+      if (ctx.state !== 'running' && typeof ctx.resume === 'function') {
+        try {
+          const p = ctx.resume();
+          if (p && typeof p.then === 'function') {
+            p.then(schedule, schedule);
+            return;
+          }
+        } catch (_) {}
+      }
+      schedule();
     }
 
     function auditionBassPattern(steps, chord, bpm, beatsPerBar, instrumentMode) {
       if (!Array.isArray(steps) || !steps.length) return;
       const ctx = ensureContext();
-      const Chords = root.BackingTrack.Chords;
-      const BassGrooves = root.BackingTrack.BassGrooves;
-      if (!BassGrooves) return;
-      const bpb = Number(beatsPerBar) || 4;
-      const safeBpm = Math.max(40, Math.min(240, Number(bpm) || 100));
-      const secPerBeat = 60 / safeBpm;
-      const stepDurBeats = bpb / steps.length;
-      const targetChord = (chord && chord.type === 'chord')
-        ? chord
-        : (Chords ? Chords.parseChord('Am', { root: 'A', mode: 'minor' }) : null);
-      const baseWhen = ctx.currentTime + 0.03;
-      const activeBank = (soundMode === 'sampled' && sampleStatus.state === 'ready') ? decodedSampleBank : null;
+      const schedule = () => {
+        const Chords = root.BackingTrack.Chords;
+        const BassGrooves = root.BackingTrack.BassGrooves;
+        if (!BassGrooves) return;
+        const bpb = Number(beatsPerBar) || 4;
+        const safeBpm = Math.max(40, Math.min(240, Number(bpm) || 100));
+        const secPerBeat = 60 / safeBpm;
+        const stepDurBeats = bpb / steps.length;
+        const targetChord = (chord && chord.type === 'chord')
+          ? chord
+          : (Chords ? Chords.parseChord('Am', { root: 'A', mode: 'minor' }) : null);
+        const baseWhen = ctx.currentTime + 0.03;
+        const activeBank = getActiveDecodedBank();
+        const previewBuses = getUnmutedPreviewBuses(ctx);
 
-      steps.forEach((tok, idx) => {
-        if (!tok || tok === '-') return;
-        const resolved = BassGrooves.resolveTargetNoteForToken(tok, targetChord, instrumentMode);
-        if (!resolved) return;
-        const when = baseWhen + idx * stepDurBeats * secPerBeat;
-        if (resolved.isMute) {
-          scheduleEventOnBus(ctx, buses, {
+        steps.forEach((tok, idx) => {
+          if (!tok || tok === '-') return;
+          const resolved = BassGrooves.resolveTargetNoteForToken(tok, targetChord, instrumentMode);
+          if (!resolved) return;
+          const when = baseWhen + idx * stepDurBeats * secPerBeat;
+          if (resolved.isMute) {
+            scheduleEventOnBus(ctx, previewBuses, {
+              instrument: 'bass',
+              notes: [instrumentMode === 'bass5' ? 23 : 28],
+              durationBeats: 0.09,
+              velocity: 0.42,
+              articulation: 'mute',
+              isMute: true
+            }, when, secPerBeat, trackers, activeBank);
+            return;
+          }
+          const isAccent = tok === 'R' || tok === '8';
+          scheduleEventOnBus(ctx, previewBuses, {
             instrument: 'bass',
-            notes: [instrumentMode === 'bass5' ? 23 : 28],
-            durationBeats: 0.09,
-            velocity: 0.42,
-            articulation: 'mute',
-            isMute: true
+            notes: [resolved.midi],
+            durationBeats: Math.max(0.22, stepDurBeats * 1.65),
+            velocity: isAccent ? 0.92 : 0.76,
+            articulation: 'finger'
           }, when, secPerBeat, trackers, activeBank);
-          return;
-        }
-        const isAccent = tok === 'R' || tok === '8';
-        scheduleEventOnBus(ctx, buses, {
-          instrument: 'bass',
-          notes: [resolved.midi],
-          durationBeats: Math.max(0.22, stepDurBeats * 1.65),
-          velocity: isAccent ? 0.92 : 0.76,
-          articulation: 'finger'
-        }, when, secPerBeat, trackers, activeBank);
-      });
+        });
+      };
+      if (ctx.state !== 'running' && typeof ctx.resume === 'function') {
+        try {
+          const p = ctx.resume();
+          if (p && typeof p.then === 'function') {
+            p.then(schedule, schedule);
+            return;
+          }
+        } catch (_) {}
+      }
+      schedule();
     }
 
     // Export full arrangement (Intro + Main + Outro) to 16-bit PCM WAV Blob
