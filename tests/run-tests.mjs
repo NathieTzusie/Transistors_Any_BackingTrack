@@ -682,9 +682,9 @@ test('TONE3000 nam-wasm assets, bundled .nam/.wav presets, and GuitarRig DSP hel
   assert.ok(fs.existsSync(workletPath) && fs.statSync(workletPath).size > 15000);
   assert.ok(fs.existsSync(wasmPath) && fs.statSync(wasmPath).size > 300000);
 
-  // All 5 bundled NAM A2 amp captures validate cleanly (incl. Ampeg V-2 bass/tube)
+  // All 7 bundled NAM A2 amp captures validate cleanly (6 guitar + Ampeg V-2 bass/tube)
   const manifest = JSON.parse(fs.readFileSync(path.resolve('models/manifest.json'), 'utf8'));
-  assert.equal(manifest.amps.length, 5);
+  assert.equal(manifest.amps.length, 7);
   for (const amp of manifest.amps) {
     const raw = fs.readFileSync(path.resolve(amp.url), 'utf8');
     const res = GuitarRig.validateNamJson(raw);

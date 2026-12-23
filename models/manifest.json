@@ -36,6 +36,22 @@
       "defaultDriveDb": 2
     },
     {
+      "id": "ac10",
+      "name": "Vox AC10 (British Chime)",
+      "category": "Chime / Indie",
+      "url": "models/amps/ac10.nam",
+      "defaultCabId": "celestion",
+      "defaultDriveDb": 1
+    },
+    {
+      "id": "jc120",
+      "name": "Roland JC-120 (Clean / Jazz)",
+      "category": "Clean",
+      "url": "models/amps/jc.nam",
+      "defaultCabId": "celestion",
+      "defaultDriveDb": 0
+    },
+    {
       "id": "ampeg",
       "name": "Ampeg V-2 (Bass / Vintage Tube)",
       "category": "Bass Tube",

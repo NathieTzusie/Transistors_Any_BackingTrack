@@ -7,9 +7,11 @@
     { id: 'deluxe',  name: 'Fender Deluxe Reverb (Clean)',      category: 'Clean',     url: 'models/amps/deluxe-a2.nam', defaultCabId: 'celestion', defaultDriveDb: 0 },
     { id: 'dumble',  name: 'Dumble Overdrive Special (Blues)',  category: 'Blues OD',  url: 'models/amps/dumble.nam',    defaultCabId: 'eminence',  defaultDriveDb: 2 },
     { id: 'jcm800',  name: 'Marshall JCM800 (Rock Crunch)',     category: 'Crunch',    url: 'models/amps/jcm.nam',       defaultCabId: 'celestion', defaultDriveDb: 3 },
-    { id: 'evh5153', name: 'Boosted EVH 5153 (High-Gain Lead)', category: 'High-Gain', url: 'models/amps/5153.nam',      defaultCabId: 'mesa',      defaultDriveDb: 2 },
-    { id: 'ampeg',   name: 'Ampeg V-2 (Bass / Vintage Tube)',   category: 'Bass Tube', url: 'models/amps/ampeg.nam',     defaultCabId: 'bass810',   defaultDriveDb: 1 },
-    { id: 'bypass',  name: '直通干声 (Amp Bypass)',              category: 'DI',        url: null,                        defaultCabId: 'none',      defaultDriveDb: 0 }
+    { id: 'evh5153', name: 'Boosted EVH 5153 (High-Gain Lead)', category: 'High-Gain',     url: 'models/amps/5153.nam',      defaultCabId: 'mesa',      defaultDriveDb: 2 },
+    { id: 'ac10',    name: 'Vox AC10 (British Chime)',          category: 'Chime / Indie', url: 'models/amps/ac10.nam',      defaultCabId: 'celestion', defaultDriveDb: 1 },
+    { id: 'jc120',   name: 'Roland JC-120 (Clean / Jazz)',      category: 'Clean',         url: 'models/amps/jc.nam',        defaultCabId: 'celestion', defaultDriveDb: 0 },
+    { id: 'ampeg',   name: 'Ampeg V-2 (Bass / Vintage Tube)',   category: 'Bass Tube',     url: 'models/amps/ampeg.nam',     defaultCabId: 'bass810',   defaultDriveDb: 1 },
+    { id: 'bypass',  name: '直通干声 (Amp Bypass)',              category: 'DI',            url: null,                        defaultCabId: 'none',      defaultDriveDb: 0 }
   ];
 
   const CAB_IRS = [
@@ -1040,7 +1042,7 @@
         if (eqTreble) eqTreble.frequency.setTargetAtTime(isBass ? 2500 : 3200, now, 0.02);
       }
       if (isBass) {
-        if (params.ampId === 'deluxe' || params.ampId === 'dumble' || params.ampId === 'jcm800' || params.ampId === 'evh5153' || params.ampId === 'bypass') {
+        if (params.ampId === 'deluxe' || params.ampId === 'dumble' || params.ampId === 'jcm800' || params.ampId === 'evh5153' || params.ampId === 'ac10' || params.ampId === 'jc120' || params.ampId === 'bypass') {
           params.ampId = 'ampeg';
           if (initialized) selectAmpModel('ampeg', { silent: true }).catch(() => {});
         }
