@@ -8,6 +8,7 @@
     { id: 'dumble',  name: 'Dumble Overdrive Special (Blues)',  category: 'Blues OD',  url: 'models/amps/dumble.nam',    defaultCabId: 'eminence',  defaultDriveDb: 2 },
     { id: 'jcm800',  name: 'Marshall JCM800 (Rock Crunch)',     category: 'Crunch',    url: 'models/amps/jcm.nam',       defaultCabId: 'celestion', defaultDriveDb: 3 },
     { id: 'evh5153', name: 'Boosted EVH 5153 (High-Gain Lead)', category: 'High-Gain', url: 'models/amps/5153.nam',      defaultCabId: 'mesa',      defaultDriveDb: 2 },
+    { id: 'ampeg',   name: 'Ampeg V-2 (Bass / Vintage Tube)',   category: 'Bass Tube', url: 'models/amps/ampeg.nam',     defaultCabId: 'bass810',   defaultDriveDb: 1 },
     { id: 'bypass',  name: '直通干声 (Amp Bypass)',              category: 'DI',        url: null,                        defaultCabId: 'none',      defaultDriveDb: 0 }
   ];
 
@@ -15,7 +16,7 @@
     { id: 'celestion', name: 'Celestion G12 Vintage', url: 'models/irs/celestion.wav' },
     { id: 'eminence',  name: 'Eminence Governor',     url: 'models/irs/eminence.wav' },
     { id: 'mesa',      name: 'Mesa 4x12 Oversized',   url: 'models/irs/mesa.wav' },
-    { id: 'bass810',   name: 'Ampeg 8x10 Bass Cab',   url: null },
+    { id: 'bass810',   name: 'Ampeg Bass Cab IR',     url: 'models/irs/ampeg.wav' },
     { id: 'none',      name: '无箱体 (Cab Bypass)',    url: null }
   ];
 
@@ -1039,16 +1040,16 @@
         if (eqTreble) eqTreble.frequency.setTargetAtTime(isBass ? 2500 : 3200, now, 0.02);
       }
       if (isBass) {
-        if (params.ampId === 'deluxe' || params.ampId === 'dumble' || params.ampId === 'jcm800' || params.ampId === 'evh5153') {
-          params.ampId = 'bypass';
-          if (initialized) selectAmpModel('bypass', { silent: true }).catch(() => {});
+        if (params.ampId === 'deluxe' || params.ampId === 'dumble' || params.ampId === 'jcm800' || params.ampId === 'evh5153' || params.ampId === 'bypass') {
+          params.ampId = 'ampeg';
+          if (initialized) selectAmpModel('ampeg', { silent: true }).catch(() => {});
         }
         if (params.cabId === 'celestion' || params.cabId === 'eminence' || params.cabId === 'mesa') {
           params.cabId = 'bass810';
           if (initialized) selectCabIr('bass810', { silent: true }).catch(() => {});
         }
       } else {
-        if (params.ampId === 'bypass') {
+        if (params.ampId === 'ampeg' || params.ampId === 'bypass') {
           params.ampId = 'deluxe';
           if (initialized) selectAmpModel('deluxe', { silent: true }).catch(() => {});
         }

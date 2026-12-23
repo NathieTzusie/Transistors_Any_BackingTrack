@@ -34,6 +34,14 @@
       "url": "models/amps/5153.nam",
       "defaultCabId": "mesa",
       "defaultDriveDb": 2
+    },
+    {
+      "id": "ampeg",
+      "name": "Ampeg V-2 (Bass / Vintage Tube)",
+      "category": "Bass Tube",
+      "url": "models/amps/ampeg.nam",
+      "defaultCabId": "bass810",
+      "defaultDriveDb": 1
     }
   ],
   "irs": [
@@ -51,6 +59,11 @@
       "id": "mesa",
       "name": "Mesa 4x12 Oversized",
       "url": "models/irs/mesa.wav"
+    },
+    {
+      "id": "bass810",
+      "name": "Ampeg Bass Cab IR",
+      "url": "models/irs/ampeg.wav"
     }
   ]
 }

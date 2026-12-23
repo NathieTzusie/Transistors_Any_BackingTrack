@@ -682,9 +682,9 @@ test('TONE3000 nam-wasm assets, bundled .nam/.wav presets, and GuitarRig DSP hel
   assert.ok(fs.existsSync(workletPath) && fs.statSync(workletPath).size > 15000);
   assert.ok(fs.existsSync(wasmPath) && fs.statSync(wasmPath).size > 300000);
 
-  // All 4 bundled NAM A2 amp captures validate cleanly
+  // All 5 bundled NAM A2 amp captures validate cleanly (incl. Ampeg V-2 bass/tube)
   const manifest = JSON.parse(fs.readFileSync(path.resolve('models/manifest.json'), 'utf8'));
-  assert.equal(manifest.amps.length, 4);
+  assert.equal(manifest.amps.length, 5);
   for (const amp of manifest.amps) {
     const raw = fs.readFileSync(path.resolve(amp.url), 'utf8');
     const res = GuitarRig.validateNamJson(raw);
@@ -696,8 +696,8 @@ test('TONE3000 nam-wasm assets, bundled .nam/.wav presets, and GuitarRig DSP hel
   assert.equal(GuitarRig.validateNamJson('{bad json').valid, false);
   assert.equal(GuitarRig.validateNamJson('{"foo":"bar"}').valid, false);
 
-  // All 3 bundled WAV Cab IRs have valid RIFF/WAVE headers
-  assert.equal(manifest.irs.length, 3);
+  // All 4 bundled WAV Cab IRs have valid RIFF/WAVE headers (incl. Ampeg Bass Cab)
+  assert.equal(manifest.irs.length, 4);
   for (const ir of manifest.irs) {
     const buf = fs.readFileSync(path.resolve(ir.url));
     assert.ok(buf.length > 20000, `${ir.url} unexpectedly small`);
@@ -2088,9 +2088,12 @@ test('Phase 11A: Bass Mode supports decimated B0-G2 YIN (<0.5¢), 4/5-string Fre
   // Bass Rig preset switching & demo Bass DI synthesis
   const rig = GuitarRig.createRig(() => null);
   const bRes = rig.setInstrumentMode('bass4');
-  assert.equal(bRes.ampId, 'bypass');
+  assert.equal(bRes.ampId, 'ampeg');
   assert.equal(bRes.cabId, 'bass810');
   assert.equal(bRes.eqFreqs.bass, 60);
+  const gRes = rig.setInstrumentMode('guitar');
+  assert.equal(gRes.ampId, 'deluxe');
+  assert.equal(gRes.cabId, 'celestion');
   const demoBass = GuitarRig.synthesizeDemoBassDiSamples(sr, { instrumentMode: 'bass5', bpm: 100, beatsPerBar: 4, bars: 1 });
   assert.ok(demoBass instanceof Float32Array && demoBass.length > sr);
   let maxAmp = 0;

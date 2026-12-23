@@ -37,7 +37,7 @@
 4. **TONE3000 `nam-wasm` 声卡直连箱头模拟、触屏旋钮与跟录 Re-amp（`Solo 即兴`）**
    - 内置开源 **`tone-3000/nam-wasm`** WebAssembly `AudioWorkletNode`（无需 `SharedArrayBuffer` 或 `COOP/COEP` 响应头），完整效果链：`Input Gain -> Noise Gate -> NAM Amp (.nam) -> ConvolverNode Cab IR (.wav) -> 3-Band EQ -> Delay / Reverb`。
    - 全部 8 个音色/效果参数升级为**带 11 格刻度的触屏 SVG 旋钮**（按住上下/左右拖拽加减、`touch-action: none` 防误滚动、双击复位、手机端自动切 4×2 网格）。
-   - 内置 4 款真实 TONE3000 NAM A2 模型（Fender Deluxe Reverb / Dumble ODS / Marshall JCM800 / EVH 5153）与 4 款箱体 IR（Celestion / Eminence / Mesa 4x12 / Ampeg 8x10 Bass Cab），支持拖拽加载自定义 `.nam` 与 `.wav` IR 文件；无硬件环境可一键试听/注入内置示例 DI（吉他或贝斯）。
+   - 内置 5 款真实 TONE3000 NAM A2 模型（Fender Deluxe Reverb / Dumble ODS / Marshall JCM800 / EVH 5153 / **Ampeg V-2 贝斯电子管**）与 4 款 48kHz 箱体 IR（Celestion / Eminence / Mesa 4x12 / **Ampeg Bass Cab**），支持拖拽加载自定义 `.nam` 与 `.wav` IR 文件；无硬件环境可一键试听/注入内置示例 DI（吉他或贝斯）。
    - 针对 **iPadOS / iOS CoreAudio** 深度优化低延迟音频会话与权限手势（USB-C 声卡实测约 **5ms** 延迟，面板实时显示输入/输出延迟与采样率），支持通道选择、输入防削波表与 **「软件实时监听 / 硬件直通监听（仅录干声）」** 切换。
    - 录音模块采用**持久化单节点 2048 帧零拷贝批量传输 `AudioWorklet` + `takeId` 隔离**，支持停止播放自动收尾、**「重置跟录」** 一键清空、随时切换箱头实时 Re-amp，以及带本地录制时间戳的混音 `.wav` 导出（`solo-take-mix-YYYYMMDD-HHmmss-Xs.wav`）。
 

@@ -14,8 +14,10 @@ Bundled Amps (NAM A2 SlimmableContainer):
   - models/amps/dumble.nam    : Dumble Overdrive Special (Blues OD)
   - models/amps/jcm.nam       : Marshall JCM800 (Rock Crunch)
   - models/amps/5153.nam      : Boosted EVH 5153 (High-Gain Lead)
+  - models/amps/ampeg.nam     : Ampeg V-2 (Bass / Vintage Tube)
 
 Bundled Cabinet IRs (48 kHz WAV):
   - models/irs/celestion.wav  : Celestion G12 Vintage
   - models/irs/eminence.wav   : Eminence Governor
   - models/irs/mesa.wav       : Mesa 4x12 Oversized
+  - models/irs/ampeg.wav      : Ampeg Bass Cab IR
